@@ -167,6 +167,34 @@ async def get_state(
     return {"current_state": row[0], "state_context": row[1]}
 
 
+@router.get("/session/{session_id}/meta")
+async def get_session_meta(
+    session_id: str,
+    db: AsyncSession = Depends(get_db),
+    _key: str = Depends(verify_api_key),
+):
+    """Session metadata for debrief: timing, cost, mode."""
+    result = await db.execute(
+        select(
+            VoiceSession.started_at,
+            VoiceSession.ended_at,
+            VoiceSession.cost_usd,
+            VoiceSession.cost_unverified,
+            VoiceSession.session_mode,
+        ).where(VoiceSession.id == session_id)
+    )
+    row = result.first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {
+        "started_at": row[0].isoformat() if row[0] else None,
+        "ended_at": row[1].isoformat() if row[1] else None,
+        "cost_usd": row[2],
+        "cost_unverified": row[3],
+        "session_mode": row[4],
+    }
+
+
 @router.get("/session/{session_id}/cost")
 async def get_cost(
     session_id: str,

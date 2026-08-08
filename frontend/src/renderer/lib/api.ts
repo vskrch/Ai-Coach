@@ -119,6 +119,14 @@ export interface HealthStatus {
   version: string;
 }
 
+export interface SessionMeta {
+  started_at: string | null;
+  ended_at: string | null;
+  cost_usd: number;
+  cost_unverified: boolean;
+  session_mode: string;
+}
+
 export const api = {
   async getHealth(): Promise<HealthStatus> {
     const resp = await fetch(`${BACKEND_URL}/health`);
@@ -205,6 +213,13 @@ export const api = {
 
   async getSessionState(sessionId: string): Promise<SessionState> {
     const resp = await fetch(`${BACKEND_URL}/api/v2/voice/session/${sessionId}/state`, {
+      headers: headers(),
+    });
+    return checkOk(resp).then((r) => r.json());
+  },
+
+  async getSessionMeta(sessionId: string): Promise<SessionMeta> {
+    const resp = await fetch(`${BACKEND_URL}/api/v2/voice/session/${sessionId}/meta`, {
       headers: headers(),
     });
     return checkOk(resp).then((r) => r.json());

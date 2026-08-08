@@ -10,6 +10,11 @@ from app.routers import personas, presets, transcript, voice
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.db import async_session
+    from app.voice.personas import seed_default_personas
+
+    async with async_session() as db:
+        await seed_default_personas(db)
     yield
 
 

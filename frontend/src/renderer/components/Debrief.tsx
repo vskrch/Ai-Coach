@@ -6,8 +6,14 @@ import { Avatar, AvatarFallback } from "@/renderer/components/ui/avatar";
 import { Separator } from "@/renderer/components/ui/separator";
 import { ScrollArea } from "@/renderer/components/ui/scroll-area";
 import { Skeleton } from "@/renderer/components/ui/skeleton";
-import { Download, RotateCcw, Clock, DollarSign, MessageSquare, CheckCircle2 } from "lucide-react";
-import { api, type Persona, type Preset, type TranscriptSegmentRecord } from "@/renderer/lib/api";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/renderer/components/ui/popover";
+import { Textarea } from "@/renderer/components/ui/textarea";
+import { Download, RotateCcw, Clock, DollarSign, MessageSquare, CheckCircle2, Pencil } from "lucide-react";
+import { api, type Persona, type Preset, type TranscriptSegmentRecord, type SessionMeta } from "@/renderer/lib/api";
 import { toast } from "sonner";
 
 interface DebriefProps {
@@ -19,20 +25,22 @@ interface DebriefProps {
 
 export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps) {
   const [transcript, setTranscript] = useState<TranscriptSegmentRecord[]>([]);
-  const [cost, setCost] = useState<{ cost_usd: number; cost_unverified: boolean } | null>(null);
+  const [meta, setMeta] = useState<SessionMeta | null>(null);
   const [loading, setLoading] = useState(true);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       try {
-        const [t, c] = await Promise.all([
+        const [t, m] = await Promise.all([
           api.getTranscript(sessionId),
-          api.getCost(sessionId),
+          api.getSessionMeta(sessionId),
         ]);
         if (cancelled) return;
         setTranscript(t);
-        setCost(c);
+        setMeta(m);
       } catch {
         if (!cancelled) toast.error("Failed to load debrief data");
       } finally {
@@ -43,6 +51,10 @@ export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps)
     return () => { cancelled = true; };
   }, [sessionId]);
 
+  const actualDurationMin = meta?.started_at
+    ? Math.round(((meta.ended_at ? new Date(meta.ended_at).getTime() : Date.now()) - new Date(meta.started_at).getTime()) / 60000)
+    : preset.duration_minutes;
+
   const exportTranscript = () => {
     const lines = transcript.map((seg) => {
       const speaker = seg.speaker === "interviewer" ? persona.name : "You";
@@ -52,7 +64,8 @@ export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps)
       `AI Interview Coach — Session Debrief`,
       `Persona: ${persona.name} (${persona.culture}, ${persona.seniority})`,
       `Preset: ${preset.name} (${preset.duration_minutes}min, ${preset.question_count} questions)`,
-      `Cost: $${cost?.cost_usd.toFixed(2) ?? "0.00"}`,
+      `Actual Duration: ${actualDurationMin}min`,
+      `Cost: $${meta?.cost_usd.toFixed(2) ?? "0.00"}`,
       ``,
       `--- Transcript ---`,
       ``,
@@ -65,6 +78,28 @@ export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps)
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Transcript exported");
+  };
+
+  const startEdit = (seg: TranscriptSegmentRecord) => {
+    setEditingId(seg.id);
+    setEditText(seg.text);
+  };
+
+  const saveEdit = async () => {
+    if (!editingId) return;
+    const seg = transcript.find((s) => s.id === editingId);
+    if (!seg) return;
+    try {
+      await api.correctTranscript(seg.id, seg.text, editText);
+      setTranscript((prev) =>
+        prev.map((s) => (s.id === editingId ? { ...s, text: editText } : s))
+      );
+      toast.success("Transcript corrected");
+    } catch {
+      toast.error("Failed to save correction");
+    }
+    setEditingId(null);
+    setEditText("");
   };
 
   const interviewerCount = transcript.filter((s) => s.speaker === "interviewer").length;
@@ -95,7 +130,7 @@ export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps)
               {loading ? (
                 <Skeleton className="h-6 w-16" />
               ) : (
-                <p className="text-lg font-semibold">${cost?.cost_usd.toFixed(2) ?? "0.00"}</p>
+                <p className="text-lg font-semibold">${meta?.cost_usd.toFixed(2) ?? "0.00"}</p>
               )}
             </div>
           </CardContent>
@@ -105,7 +140,11 @@ export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps)
             <Clock className="w-5 h-5 text-muted-foreground" />
             <div>
               <p className="text-xs text-muted-foreground">Duration</p>
-              <p className="text-lg font-semibold">{preset.duration_minutes}min</p>
+              {loading ? (
+                <Skeleton className="h-6 w-16" />
+              ) : (
+                <p className="text-lg font-semibold">{actualDurationMin}min</p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -135,7 +174,7 @@ export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps)
         </Card>
       </div>
 
-      {cost?.cost_unverified && (
+      {meta?.cost_unverified && (
         <Card className="mb-4 border-yellow-500/50">
           <CardContent className="pt-6">
             <p className="text-sm text-muted-foreground">
@@ -148,10 +187,13 @@ export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps)
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">Transcript</CardTitle>
-          <Button variant="outline" size="sm" onClick={exportTranscript} disabled={loading || transcript.length === 0}>
-            <Download className="w-4 h-4 mr-2" />
-            Export
-          </Button>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground hidden sm:inline">Click pencil to correct</span>
+            <Button variant="outline" size="sm" onClick={exportTranscript} disabled={loading || transcript.length === 0}>
+              <Download className="w-4 h-4 mr-2" />
+              Export
+            </Button>
+          </div>
         </CardHeader>
         <Separator />
         <CardContent className="p-0">
@@ -172,7 +214,7 @@ export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps)
             <ScrollArea className="h-[400px]">
               <div className="p-4 space-y-4">
                 {transcript.map((seg) => (
-                  <div key={seg.id} className="space-y-1">
+                  <div key={seg.id} className="space-y-1 group">
                     <div className="flex items-center gap-2">
                       <Badge variant={seg.speaker === "interviewer" ? "secondary" : "default"}>
                         {seg.speaker === "interviewer" ? persona.name : "You"}
@@ -180,6 +222,29 @@ export function Debrief({ sessionId, preset, persona, onRestart }: DebriefProps)
                       <span className="text-xs text-muted-foreground">
                         {Math.floor(seg.start_ms / 60000)}:{((seg.start_ms / 1000) % 60).toFixed(0).padStart(2, "0")}
                       </span>
+                      {seg.speaker === "candidate" && (
+                        <Popover open={editingId === seg.id} onOpenChange={(o) => !o && setEditingId(null)}>
+                          <PopoverTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100"
+                              onClick={() => startEdit(seg)}
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-80">
+                            <div className="space-y-2">
+                              <Textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={4} />
+                              <div className="flex justify-end gap-2">
+                                <Button variant="outline" size="sm" onClick={() => setEditingId(null)}>Cancel</Button>
+                                <Button size="sm" onClick={saveEdit}>Save</Button>
+                              </div>
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+                      )}
                     </div>
                     <p className="text-sm">{seg.text}</p>
                   </div>

@@ -181,8 +181,18 @@ async def persist_transition(
     await db.commit()
 
     if result.to_state == InterviewState.SESSION_ENDED:
+        from datetime import UTC, datetime
+
+        from sqlalchemy import update
+
         from app.sse_broker import broker
 
+        await db.execute(
+            update(VoiceSession.__table__)
+            .where(VoiceSession.id == session_id)
+            .values(ended_at=datetime.now(UTC))
+        )
+        await db.commit()
         await broker.cleanup_session(session_id)
 
 
