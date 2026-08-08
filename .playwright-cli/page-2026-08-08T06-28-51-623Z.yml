@@ -1,0 +1,21 @@
+- generic [ref=e2]:
+  - generic [ref=e3]:
+    - generic [ref=e4]:
+      - heading "AI Interview Coach" [level=1] [ref=e5]
+      - button "Toggle theme" [ref=e6] [cursor=pointer]
+    - generic [ref=e7]:
+      - generic [ref=e8]: Backend API Key
+      - generic [ref=e10]:
+        - paragraph [ref=e11]:
+          - text: Required once to reach the AI Coach backend (your local dev server or Heroku deployment). It is the
+          - code [ref=e12]: API_KEY
+          - text: "from your backend config — for Heroku:"
+          - code [ref=e13]: heroku config:get API_KEY -a ai-coach-backend
+          - text: . Stored only on this device.
+        - generic [ref=e14]:
+          - textbox "Paste backend API key" [ref=e15]: HXlFX8c9dO2SBYYfOzygz5BFGN0Bj9aB
+          - button "Save" [active] [ref=e16] [cursor=pointer]
+  - region "Notifications alt+T":
+    - list:
+      - listitem [ref=e17]:
+        - generic [ref=e22]: API key saved

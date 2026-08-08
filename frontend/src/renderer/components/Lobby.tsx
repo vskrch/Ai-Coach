@@ -31,8 +31,9 @@ export function Lobby({ onStart }: LobbyProps) {
   const [apiKey, setApiKeyState] = useState<string>(
     () => localStorage.getItem("ai_coach_api_key") ?? ""
   );
+  const [keySaved, setKeySaved] = useState<boolean>(() => hasApiKey());
   const [loading, setLoading] = useState(false);
-  const hasKey = apiKey.trim().length > 0 && hasApiKey();
+  const hasKey = keySaved && apiKey.trim().length > 0;
 
   useEffect(() => {
     if (!hasKey) return;
@@ -52,13 +53,14 @@ export function Lobby({ onStart }: LobbyProps) {
 
   const handleSaveKey = () => {
     setApiKey(apiKey.trim());
-    setApiKeyState(apiKey.trim());
+    setKeySaved(true);
     toast.success("API key saved");
   };
 
   const handleClearKey = () => {
     clearApiKey();
     setApiKeyState("");
+    setKeySaved(false);
     setPresets([]);
     setPersonas([]);
     toast.info("API key cleared");
