@@ -16,7 +16,11 @@ export class WebRTCManager {
   onEvent: EventCallback | null = null;
   onConnectionStateChange: ConnectionCallback | null = null;
 
-  async connect(ephemeralKey: string, iceServers: RTCIceServer[]): Promise<void> {
+  async connect(
+    ephemeralKey: string,
+    iceServers: RTCIceServer[],
+    sdpEndpoint?: string
+  ): Promise<void> {
     const config: RTCConfiguration = { iceServers };
 
     this.peerConnection = new RTCPeerConnection(config);
@@ -61,9 +65,12 @@ export class WebRTCManager {
     const offer = await this.peerConnection.createOffer();
     await this.peerConnection.setLocalDescription(offer);
 
-    const baseUrl =
-      import.meta.env.VITE_REALTIME_BASE_URL ?? "https://api.openai.com/v1/realtime";
-    const sdpResponse = await fetch(`${baseUrl}/calls`, {
+    // Provider-agnostic: backend tells us where to POST the SDP offer
+    // (REALTIME_BASE_URL on the backend); env var is the build-time fallback.
+    const endpoint =
+      (sdpEndpoint ?? "").trim() ||
+      `${import.meta.env.VITE_REALTIME_BASE_URL ?? "https://api.openai.com/v1/realtime"}/calls`;
+    const sdpResponse = await fetch(endpoint, {
       method: "POST",
       body: offer.sdp,
       headers: {
@@ -100,10 +107,14 @@ export class WebRTCManager {
     }
   }
 
-  async reconnect(ephemeralKey: string, iceServers: RTCIceServer[]): Promise<void> {
+  async reconnect(
+    ephemeralKey: string,
+    iceServers: RTCIceServer[],
+    sdpEndpoint?: string
+  ): Promise<void> {
     // ponytail: tear down old connection, re-establish with new token (same session)
     this.disconnect();
-    await this.connect(ephemeralKey, iceServers);
+    await this.connect(ephemeralKey, iceServers, sdpEndpoint);
   }
 
   disconnect(): void {

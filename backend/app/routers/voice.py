@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
 from app.auth import verify_api_key, verify_sse_capability
+from app.config import settings
 from app.db import get_db
 from app.models import VoiceSession
 from app.sse_broker import broker
@@ -84,6 +85,9 @@ async def create_session(
         "ephemeral_key": ephemeral_key,
         "ice_servers": session.state_context.get("ice_servers"),
         "realtime_session_id": session.realtime_session_id,
+        # Provider-agnostic: frontend POSTs its SDP offer here with the ephemeral
+        # key. Backend REALTIME_BASE_URL picks any OpenAI-compatible endpoint.
+        "sdp_endpoint": f"{settings.realtime_base_url}/calls",
     }
 
 

@@ -72,6 +72,7 @@ export interface SessionCreateResponse {
   ephemeral_key: string;
   ice_servers: RTCIceServer[];
   realtime_session_id: string;
+  sdp_endpoint: string;
 }
 
 export interface StateTransitionResponse {

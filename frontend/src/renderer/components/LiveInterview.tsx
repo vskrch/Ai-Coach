@@ -109,7 +109,7 @@ export function LiveInterview({
               .then((res) => {
                 if (res.recovered && res.token) {
                   toast.success("Reconnecting...");
-                  void webrtc.reconnect(res.token, session.ice_servers)
+                  void webrtc.reconnect(res.token, session.ice_servers, session.sdp_endpoint)
                     .then(() => toast.success("Reconnected"))
                     .catch(() => toast.error("Reconnect failed — please restart"));
                 } else if (res.fallback === "text_mode") {
@@ -172,7 +172,7 @@ export function LiveInterview({
           }
         };
 
-        await webrtc.connect(session.ephemeral_key, session.ice_servers);
+        await webrtc.connect(session.ephemeral_key, session.ice_servers, session.sdp_endpoint);
         if (cancelled) return;
 
         const turnManager = new TurnManager(
