@@ -23,6 +23,7 @@ services:
       SYNC_DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/ai_coach
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       API_KEY: ${API_KEY:-dev-key-change-me}
+      APP_ENV: production
     depends_on:
       - db
     command: >

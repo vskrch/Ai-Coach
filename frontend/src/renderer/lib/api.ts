@@ -1,7 +1,22 @@
 const BACKEND_URL = "http://localhost:8000";
 
 function getApiKey(): string {
-  return localStorage.getItem("ai_coach_api_key") ?? "dev-key-change-me";
+  // No fallback: if no key is stored the user must set it in the Lobby.
+  return localStorage.getItem("ai_coach_api_key") ?? "";
+}
+
+async function checkOk(resp: Response): Promise<Response> {
+  if (!resp.ok) {
+    let detail = `HTTP ${resp.status}`;
+    try {
+      const body = await resp.json();
+      if (body?.detail) detail = body.detail;
+    } catch {
+      // non-JSON error body
+    }
+    throw new Error(detail);
+  }
+  return resp;
 }
 
 function headers(): HeadersInit {
@@ -53,12 +68,12 @@ export interface StateTransitionResponse {
 export const api = {
   async getPresets(): Promise<Preset[]> {
     const resp = await fetch(`${BACKEND_URL}/api/v2/presets`, { headers: headers() });
-    return resp.json();
+    return checkOk(resp).then((r) => r.json());
   },
 
   async getPersonas(): Promise<Persona[]> {
     const resp = await fetch(`${BACKEND_URL}/api/v2/personas`, { headers: headers() });
-    return resp.json();
+    return checkOk(resp).then((r) => r.json());
   },
 
   async createSession(
@@ -77,7 +92,7 @@ export const api = {
         turn_taking_mode: turnTakingMode,
       }),
     });
-    return resp.json();
+    return checkOk(resp).then((r) => r.json());
   },
 
   async transitionState(
@@ -95,7 +110,7 @@ export const api = {
         timestamp_ms: Date.now(),
       }),
     });
-    return resp.json();
+    return checkOk(resp).then((r) => r.json());
   },
 
   async saveTranscriptSegment(
@@ -105,7 +120,7 @@ export const api = {
     startMs: number,
     endMs: number
   ): Promise<void> {
-    await fetch(`${BACKEND_URL}/api/v2/voice/transcript/segment`, {
+    const resp = await fetch(`${BACKEND_URL}/api/v2/voice/transcript/segment`, {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({
@@ -116,24 +131,26 @@ export const api = {
         end_ms: endMs,
       }),
     });
+    await checkOk(resp);
   },
 
   async getCost(sessionId: string): Promise<{ cost_usd: number; cost_unverified: boolean }> {
     const resp = await fetch(`${BACKEND_URL}/api/v2/voice/session/${sessionId}/cost`, {
       headers: headers(),
     });
-    return resp.json();
+    return checkOk(resp).then((r) => r.json());
   },
 
   async recordCost(
     sessionId: string,
     data: { tokens_in: number; tokens_out: number; audio_duration_seconds: number }
   ): Promise<void> {
-    await fetch(`${BACKEND_URL}/api/v2/voice/session/${sessionId}/cost/record`, {
+    const resp = await fetch(`${BACKEND_URL}/api/v2/voice/session/${sessionId}/cost/record`, {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({ ...data, transport: "realtime_api" }),
     });
+    await checkOk(resp);
   },
 
   async reportError(
@@ -151,6 +168,6 @@ export const api = {
         timestamp_ms: Date.now(),
       }),
     });
-    return resp.json();
+    return checkOk(resp).then((r) => r.json());
   },
 };

@@ -1,9 +1,10 @@
 import asyncio
 import json
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
@@ -12,7 +13,7 @@ from app.auth import verify_api_key, verify_sse_capability
 from app.db import get_db
 from app.models import VoiceSession
 from app.sse_broker import broker
-from app.state_machine import handle_event
+from app.state_machine import InvalidTransition, handle_event
 
 router = APIRouter(prefix="/api/v2/voice", tags=["voice"])
 
@@ -85,6 +86,8 @@ async def state_transition(
 
     try:
         result = await handle_event(db, req.session_id, req.event, req.context)
+    except InvalidTransition as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -129,12 +132,18 @@ async def state_error(
             "fallback": result.fallback,
         }
     elif error_type == "mic_error":
-        result = await error_recovery.handle_mic_error(db, req.session_id)
+        try:
+            result = await error_recovery.handle_mic_error(db, req.session_id)
+        except InvalidTransition as e:
+            raise HTTPException(status_code=409, detail=str(e))
         return result
     elif error_type == "api_error":
-        result = await error_recovery.handle_api_error(
-            db, req.session_id, req.context.get("detail", "")
-        )
+        try:
+            result = await error_recovery.handle_api_error(
+                db, req.session_id, req.context.get("detail", "")
+            )
+        except InvalidTransition as e:
+            raise HTTPException(status_code=409, detail=str(e))
         return result
     else:
         raise HTTPException(status_code=400, detail=f"Unknown error type: {error_type}")
@@ -177,10 +186,10 @@ async def get_cost(
 
 
 class CostRecordRequest(BaseModel):
-    tokens_in: int = 0
-    tokens_out: int = 0
-    audio_duration_seconds: float = 0.0
-    transport: str = "realtime_api"
+    tokens_in: int = Field(0, ge=0)
+    tokens_out: int = Field(0, ge=0)
+    audio_duration_seconds: float = Field(0.0, ge=0, le=3600.0)
+    transport: Literal["realtime_api", "gateway"] = "realtime_api"
 
 
 @router.post("/session/{session_id}/cost/record")

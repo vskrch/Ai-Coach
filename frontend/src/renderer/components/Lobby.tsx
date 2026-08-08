@@ -17,11 +17,16 @@ export function Lobby({ onStart }: LobbyProps) {
   const [sessionMode, setSessionMode] = useState("exam");
   const [turnTakingMode, setTurnTakingMode] = useState("ptt");
   const [micChecked, setMicChecked] = useState(false);
+  const [apiKey, setApiKeyState] = useState<string>(
+    () => localStorage.getItem("ai_coach_api_key") ?? ""
+  );
+  const hasApiKey = apiKey.trim().length > 0;
 
   useEffect(() => {
-    void api.getPresets().then(setPresets);
-    void api.getPersonas().then(setPersonas);
-  }, []);
+    if (!hasApiKey) return;
+    void api.getPresets().then(setPresets).catch(() => {});
+    void api.getPersonas().then(setPersonas).catch(() => {});
+  }, [hasApiKey]);
 
   const selectedPreset = presets.find((p) => p.id === selectedPresetId);
   const selectedPersona = personas.find((p) => p.id === selectedPreset?.persona_id);
@@ -29,6 +34,50 @@ export function Lobby({ onStart }: LobbyProps) {
   return (
     <div className="min-h-screen bg-slate-50 p-6 max-w-3xl mx-auto">
       <h1 className="text-2xl font-bold mb-6">AI Interview Coach</h1>
+
+      {!hasApiKey ? (
+        <Card className="p-4 mb-4">
+          <h2 className="font-semibold text-sm mb-1">Backend API Key</h2>
+          <p className="text-xs text-slate-500 mb-3">
+            Required once to reach the local backend. It is the <code>API_KEY</code> from
+            your backend .env. Stored only on this device.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKeyState(e.target.value)}
+              placeholder="Paste backend API key"
+              className="flex-1 border border-slate-300 rounded-md px-3 py-2 text-sm"
+            />
+            <Button
+              onClick={() => {
+                localStorage.setItem("ai_coach_api_key", apiKey.trim());
+                setApiKeyState(apiKey.trim());
+              }}
+              disabled={!apiKey.trim()}
+            >
+              Save
+            </Button>
+          </div>
+        </Card>
+      ) : (
+        <div className="flex items-center justify-between mb-4">
+          <Badge variant="secondary">Backend API key set</Badge>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              localStorage.removeItem("ai_coach_api_key");
+              setApiKeyState("");
+              setPresets([]);
+              setPersonas([]);
+            }}
+          >
+            Change key
+          </Button>
+        </div>
+      )}
 
       <Card className="p-4 mb-4">
         <h2 className="font-semibold text-sm mb-3">Choose Interview Preset</h2>

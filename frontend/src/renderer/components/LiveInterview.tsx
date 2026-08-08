@@ -41,6 +41,11 @@ export function LiveInterview({
   const sseManagerRef = useRef<SSEManager | null>(null);
   const transcriptManagerRef = useRef<TranscriptManager | null>(null);
   const sessionIdRef = useRef<string>("");
+  // Real measured audio duration per turn (replaces the fabricated 5s constant):
+  // candidate speaking time + interviewer response wall-time per response.done.
+  const holdStartRef = useRef<number>(0);
+  const candidateAudioMsRef = useRef(0);
+  const responseStartRef = useRef<number>(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,14 +80,40 @@ export function LiveInterview({
         webrtc.onEvent = (event) => {
           transcriptManager.handleRealtimeEvent(event);
 
+          if (
+            event.type === "response.audio_transcript.delta" ||
+            event.type === "response.started"
+          ) {
+            if (!responseStartRef.current) responseStartRef.current = Date.now();
+          }
+          if (event.type === "input_audio_buffer.speech_started") {
+            holdStartRef.current = Date.now();
+          }
+          if (event.type === "input_audio_buffer.speech_stopped" && holdStartRef.current) {
+            candidateAudioMsRef.current += Date.now() - holdStartRef.current;
+            holdStartRef.current = 0;
+          }
+
           if (event.type === "response.done") {
+            const interviewerMs = responseStartRef.current
+              ? Date.now() - responseStartRef.current
+              : 0;
+            responseStartRef.current = 0;
+            const audioDurationSec = (candidateAudioMsRef.current + interviewerMs) / 1000;
+            candidateAudioMsRef.current = 0;
+
             const usage = (event as { response?: { usage?: { input_tokens?: number; output_tokens?: number } } }).response?.usage;
-            void api.recordCost(session.session_id, {
-              tokens_in: usage?.input_tokens ?? 0,
-              tokens_out: usage?.output_tokens ?? 0,
-              audio_duration_seconds: 5,
-            });
-            void api.getCost(session.session_id).then((c) => setCostUsd(c.cost_usd));
+            void api
+              .recordCost(session.session_id, {
+                tokens_in: usage?.input_tokens ?? 0,
+                tokens_out: usage?.output_tokens ?? 0,
+                audio_duration_seconds: Math.round(audioDurationSec * 100) / 100,
+              })
+              .catch(() => {});
+            void api
+              .getCost(session.session_id)
+              .then((c) => setCostUsd(c.cost_usd))
+              .catch(() => {});
           }
         };
 
@@ -91,6 +122,13 @@ export function LiveInterview({
 
         const turnManager = new TurnManager(
           async (event, context) => {
+            if (event === "candidate_speech_started") {
+              holdStartRef.current = Date.now();
+            }
+            if (event === "turn_end" && holdStartRef.current) {
+              candidateAudioMsRef.current += Date.now() - holdStartRef.current;
+              holdStartRef.current = 0;
+            }
             const result = await api.transitionState(session.session_id, event, context);
             setCurrentState(result.to_state);
           },
@@ -160,7 +198,9 @@ export function LiveInterview({
   const handleEndSession = async () => {
     const sid = sessionIdRef.current;
     if (sid) {
-      await api.transitionState(sid, "debrief_complete", {});
+      // end_session is valid from every non-terminal state (state machine maps it
+      // to WRAP_UP / DEBRIEF / SESSION_ENDED depending on where we are).
+      await api.transitionState(sid, "end_session", {}).catch(() => {});
     }
     webrtcRef.current?.disconnect();
     sseManagerRef.current?.disconnect();

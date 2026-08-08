@@ -112,6 +112,45 @@ def test_error_from_any_active_state():
         assert result.to_state == InterviewState.ERROR_RECOVERY
 
 
+def test_end_session_mid_interview_to_wrap_up():
+    for state in [
+        InterviewState.INTRO,
+        InterviewState.QUESTION_ASKED,
+        InterviewState.CANDIDATE_ANSWERING,
+        InterviewState.FOLLOW_UP,
+        InterviewState.TRANSITION,
+    ]:
+        result = resolve_event(state, "end_session")
+        assert result.to_state == InterviewState.WRAP_UP, state
+
+
+def test_end_session_from_wrap_up_to_debrief():
+    result = resolve_event(InterviewState.WRAP_UP, "end_session")
+    assert result.to_state == InterviewState.DEBRIEF
+
+
+def test_end_session_from_debrief_to_ended():
+    result = resolve_event(InterviewState.DEBRIEF, "end_session")
+    assert result.to_state == InterviewState.SESSION_ENDED
+
+
+def test_end_session_from_lobby_to_ended():
+    result = resolve_event(InterviewState.LOBBY, "end_session")
+    assert result.to_state == InterviewState.SESSION_ENDED
+
+
+def test_end_session_from_error_recovery_to_ended():
+    result = resolve_event(InterviewState.ERROR_RECOVERY, "end_session")
+    assert result.to_state == InterviewState.SESSION_ENDED
+
+
+def test_end_session_from_ended_raises():
+    import pytest
+
+    with pytest.raises(InvalidTransition):
+        resolve_event(InterviewState.SESSION_ENDED, "end_session")
+
+
 if __name__ == "__main__":
     test_session_start_from_lobby()
     test_intro_to_question_asked()
@@ -125,4 +164,10 @@ if __name__ == "__main__":
     test_unknown_event_raises()
     test_resume_from_error_recovery()
     test_error_from_any_active_state()
+    test_end_session_mid_interview_to_wrap_up()
+    test_end_session_from_wrap_up_to_debrief()
+    test_end_session_from_debrief_to_ended()
+    test_end_session_from_lobby_to_ended()
+    test_end_session_from_error_recovery_to_ended()
+    test_end_session_from_ended_raises()
     print("All state machine tests passed.")

@@ -58,9 +58,22 @@ _STATES_THAT_CAN_ENTER_ERROR = {
     InterviewState.DEBRIEF,
 }
 
+# end_session is valid from every non-terminal state; target depends on current state.
+END_SESSION_TARGETS: dict[InterviewState, InterviewState] = {
+    InterviewState.LOBBY: InterviewState.SESSION_ENDED,
+    InterviewState.INTRO: InterviewState.WRAP_UP,
+    InterviewState.QUESTION_ASKED: InterviewState.WRAP_UP,
+    InterviewState.CANDIDATE_ANSWERING: InterviewState.WRAP_UP,
+    InterviewState.FOLLOW_UP: InterviewState.WRAP_UP,
+    InterviewState.TRANSITION: InterviewState.WRAP_UP,
+    InterviewState.WRAP_UP: InterviewState.DEBRIEF,
+    InterviewState.DEBRIEF: InterviewState.SESSION_ENDED,
+    InterviewState.ERROR_RECOVERY: InterviewState.SESSION_ENDED,
+}
+
 
 EVENT_MAP: dict[str, list[tuple[InterviewState | None, InterviewState]]] = {
-    "session_start": [(None, InterviewState.LOBBY), (InterviewState.LOBBY, InterviewState.INTRO)],
+    "session_start": [(InterviewState.LOBBY, InterviewState.INTRO)],
     "intro_complete": [(InterviewState.INTRO, InterviewState.QUESTION_ASKED)],
     "candidate_speech_started": [
         (InterviewState.QUESTION_ASKED, InterviewState.CANDIDATE_ANSWERING),
@@ -73,8 +86,10 @@ EVENT_MAP: dict[str, list[tuple[InterviewState | None, InterviewState]]] = {
     "last_question_done": [(InterviewState.TRANSITION, InterviewState.WRAP_UP)],
     "wrap_up_complete": [(InterviewState.WRAP_UP, InterviewState.DEBRIEF)],
     "debrief_complete": [(InterviewState.DEBRIEF, InterviewState.SESSION_ENDED)],
+    # Wildcard events: from_state is None, target resolved per current state.
     "error": [(None, InterviewState.ERROR_RECOVERY)],
-    "resume": [(InterviewState.ERROR_RECOVERY, None)],
+    "end_session": [(None, None)],  # target from END_SESSION_TARGETS
+    "resume": [(InterviewState.ERROR_RECOVERY, None)],  # target from context
 }
 
 
@@ -106,9 +121,15 @@ def resolve_event(
 
     for from_state, to_state in candidates:
         if from_state is None:
-            if to_state == InterviewState.ERROR_RECOVERY:
+            if event_name == "error":
                 if current in _STATES_THAT_CAN_ENTER_ERROR:
-                    return StateMachineResult(current, to_state, ctx)
+                    return StateMachineResult(current, InterviewState.ERROR_RECOVERY, ctx)
+                raise InvalidTransition(f"Event 'error' not valid in state {current}")
+            if event_name == "end_session":
+                target = END_SESSION_TARGETS.get(current)
+                if target is None:
+                    raise InvalidTransition(f"Event 'end_session' not valid in state {current}")
+                return StateMachineResult(current, target, ctx)
             continue
         if from_state == current:
             if event_name == "resume":
@@ -119,9 +140,6 @@ def resolve_event(
             if to_state not in VALID_TRANSITIONS.get(current, set()):
                 raise InvalidTransition(f"{current} -> {to_state}")
             return StateMachineResult(current, to_state, ctx)
-
-    if event_name == "session_start" and current == InterviewState.LOBBY:
-        return StateMachineResult(current, InterviewState.INTRO, ctx)
 
     raise InvalidTransition(f"Event '{event_name}' not valid in state {current}")
 
