@@ -45,12 +45,8 @@ export function TurnKeyBar({
         size="sm"
       >
         <ToggleGroupItem value="ptt">Push-to-Talk</ToggleGroupItem>
-        <ToggleGroupItem value="vad" disabled>
-          Auto-detect
-        </ToggleGroupItem>
-        <ToggleGroupItem value="manual" disabled>
-          Manual
-        </ToggleGroupItem>
+        <ToggleGroupItem value="vad">Auto-detect</ToggleGroupItem>
+        <ToggleGroupItem value="manual">Manual</ToggleGroupItem>
       </ToggleGroup>
 
       <div className="flex gap-2 items-center">
@@ -94,6 +90,16 @@ export function TurnKeyBar({
       {mode === "ptt" && (
         <Badge variant="outline" className="text-xs">
           Or hold Spacebar
+        </Badge>
+      )}
+      {mode === "vad" && (
+        <Badge variant="outline" className="text-xs">
+          Just speak — the interviewer responds when you pause
+        </Badge>
+      )}
+      {mode === "manual" && (
+        <Badge variant="outline" className="text-xs">
+          Speak freely, tap Done when finished
         </Badge>
       )}
     </div>

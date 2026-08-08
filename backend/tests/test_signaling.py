@@ -34,6 +34,15 @@ def test_build_realtime_session_config_vad():
     assert td["silence_duration_ms"] == 800
 
 
+def test_build_realtime_session_config_manual_disables_turn_detection():
+    cfg = signaling.build_realtime_session_config(
+        {"system_prompt_template": "x", "voice_id": "alloy"},
+        {},
+        turn_taking_mode="manual",
+    )
+    assert cfg["audio"]["input"]["turn_detection"] is None
+
+
 @pytest.mark.asyncio
 async def test_mint_client_secret_uses_ga_endpoint_and_shape(monkeypatch):
     captured = {}

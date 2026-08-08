@@ -1,4 +1,4 @@
-type TurnMode = "ptt" | "vad" | "manual";
+export type TurnMode = "ptt" | "vad" | "manual";
 type StateTransitionFn = (event: string, context: Record<string, unknown>) => Promise<void>;
 
 export class TurnManager {
@@ -41,6 +41,7 @@ export class TurnManager {
 
   // PTT: button
   startSpeaking = async (): Promise<void> => {
+    if (this.mode !== "ptt") return;
     this.webrtcMute(false);
     await this.onTransition("candidate_speech_started", {
       signal: "ptt_start",
@@ -49,6 +50,7 @@ export class TurnManager {
   };
 
   endSpeaking = async (): Promise<void> => {
+    if (this.mode !== "ptt") return;
     this.webrtcMute(true);
     this.sendToDataChannel({ type: "input_audio_buffer.commit" });
     this.sendToDataChannel({

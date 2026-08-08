@@ -17,9 +17,7 @@ def build_realtime_session_config(
     """GA Realtime session config, attached to a client secret."""
     instructions = persona.get("system_prompt_template", "")
 
-    if turn_taking_mode == "ptt":
-        turn_detection = None  # client must send response.create manually
-    else:
+    if turn_taking_mode == "vad":
         turn_detection = {
             "type": "server_vad",
             "create_response": True,
@@ -30,6 +28,9 @@ def build_realtime_session_config(
                 vad_config.get("silence_duration_ms", 1500) if vad_config else 1500
             ),
         }
+    else:
+        # ptt/manual: client triggers each response explicitly.
+        turn_detection = None
 
     tools = [
         {

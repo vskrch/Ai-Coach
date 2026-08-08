@@ -126,17 +126,16 @@ export function Lobby({ onStart }: LobbyProps) {
               ) : (
                 presets.map((p) => {
                   const persona = personas.find((per) => per.id === p.persona_id);
+                  const selected = selectedPresetId === p.id;
                   return (
-                    <button
+                    <Card
                       key={p.id}
                       onClick={() => setSelectedPresetId(p.id)}
-                      className={`w-full text-left p-3 rounded-lg border transition-colors ${
-                        selectedPresetId === p.id
-                          ? "border-primary bg-accent"
-                          : "border-border hover:border-muted-foreground"
+                      className={`cursor-pointer transition-colors ${
+                        selected ? "border-primary bg-accent" : "hover:border-muted-foreground"
                       }`}
                     >
-                      <div className="flex justify-between items-start gap-3">
+                      <CardContent className="flex justify-between items-start gap-3 p-3">
                         <div className="flex items-center gap-3">
                           {persona && (
                             <Avatar className="w-10 h-10">
@@ -151,8 +150,8 @@ export function Lobby({ onStart }: LobbyProps) {
                           </div>
                         </div>
                         <Badge variant="secondary">{p.session_mode}</Badge>
-                      </div>
-                    </button>
+                      </CardContent>
+                    </Card>
                   );
                 })
               )}
@@ -193,9 +192,8 @@ export function Lobby({ onStart }: LobbyProps) {
                   size="sm"
                 >
                   <ToggleGroupItem value="ptt">Push-to-Talk</ToggleGroupItem>
-                  <ToggleGroupItem value="vad" disabled>
-                    Auto-detect (P1)
-                  </ToggleGroupItem>
+                  <ToggleGroupItem value="vad">Auto-detect</ToggleGroupItem>
+                  <ToggleGroupItem value="manual">Manual</ToggleGroupItem>
                 </ToggleGroup>
               </div>
 

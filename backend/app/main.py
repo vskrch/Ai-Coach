@@ -57,12 +57,17 @@ async def health():
 # works in a browser too, not just Electron.
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 if _STATIC_DIR.is_dir():
+    # Hashed assets are immutable (new deploy = new filename); index.html must
+    # revalidate or users keep a stale bundle after deploys.
     app.mount(
         "/assets",
-        StaticFiles(directory=_STATIC_DIR / "assets"),
+        StaticFiles(directory=_STATIC_DIR / "assets", max_age=31536000),
         name="assets",
     )
 
     @app.get("/")
     async def serve_index():
-        return FileResponse(_STATIC_DIR / "index.html")
+        return FileResponse(
+            _STATIC_DIR / "index.html",
+            headers={"Cache-Control": "no-cache"},
+        )

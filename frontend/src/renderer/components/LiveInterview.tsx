@@ -23,7 +23,7 @@ import {
   TableRow,
 } from "@/renderer/components/ui/table";
 import { WebRTCManager } from "@/renderer/voice/WebRTCManager";
-import { TurnManager } from "@/renderer/voice/TurnManager";
+import { TurnManager, type TurnMode } from "@/renderer/voice/TurnManager";
 import { SSEManager } from "@/renderer/voice/SSEManager";
 import { TranscriptManager, type TranscriptSegment } from "@/renderer/voice/TranscriptManager";
 import { api, type Preset, type Persona } from "@/renderer/lib/api";
@@ -57,6 +57,7 @@ export function LiveInterview({
   const [connecting, setConnecting] = useState(true);
   const [showTimeoutDialog, setShowTimeoutDialog] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [turnMode, setTurnMode] = useState<TurnMode>(turnTakingMode as TurnMode);
 
   const webrtcRef = useRef<WebRTCManager | null>(null);
   const turnManagerRef = useRef<TurnManager | null>(null);
@@ -289,6 +290,29 @@ export function LiveInterview({
     void turnManagerRef.current?.endSpeaking();
   };
 
+  // Switch turn-taking live via session.update over the data channel.
+  const handleModeChange = (mode: TurnMode) => {
+    turnManagerRef.current?.setMode(mode);
+    setTurnMode(mode);
+    // vad/manual keep the mic open; ptt mutes until the key is held.
+    webrtcRef.current?.muteLocalAudio(mode === "ptt");
+    const turnDetection =
+      mode === "vad"
+        ? {
+            type: "server_vad",
+            create_response: true,
+            interrupt_response: true,
+            threshold: 0.5,
+            prefix_padding_ms: 300,
+            silence_duration_ms: 1500,
+          }
+        : null;
+    webrtcRef.current?.sendDataChannelMessage({
+      type: "session.update",
+      session: { audio: { input: { turn_detection: turnDetection } } },
+    });
+  };
+
   return (
     <div className="min-h-screen bg-background p-4">
       <div className="flex justify-end mb-2">
@@ -346,9 +370,9 @@ export function LiveInterview({
 
                 <div className="mt-6">
                   <TurnKeyBar
-                    mode={turnTakingMode as "ptt" | "vad" | "manual"}
+                    mode={turnMode}
                     isHolding={isHolding}
-                    onModeChange={() => {}}
+                    onModeChange={handleModeChange}
                     onHoldStart={handleHoldStart}
                     onHoldEnd={handleHoldEnd}
                     onDoneTap={() => void turnManagerRef.current?.onDoneTap()}

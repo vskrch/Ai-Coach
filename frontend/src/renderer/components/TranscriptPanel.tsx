@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { Card, CardContent } from "@/renderer/components/ui/card";
+import { Mic, Pin, PinOff, User } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/renderer/components/ui/card";
 import { Badge } from "@/renderer/components/ui/badge";
 import { Button } from "@/renderer/components/ui/button";
 import { ScrollArea } from "@/renderer/components/ui/scroll-area";
@@ -30,16 +31,17 @@ export function TranscriptPanel({ segments, scrollLocked, onScrollLockChange }: 
 
   return (
     <Card className="h-full flex flex-col">
-      <div className="flex justify-between items-center p-3">
-        <h3 className="font-semibold text-sm">Live Transcript</h3>
+      <CardHeader className="flex flex-row items-center justify-between py-3">
+        <CardTitle className="text-sm">Live Transcript</CardTitle>
         <Button
           variant="ghost"
           size="sm"
           onClick={() => onScrollLockChange(!scrollLocked)}
         >
-          {scrollLocked ? "📌 Locked" : "Auto-scroll"}
+          {scrollLocked ? <Pin className="w-3.5 h-3.5 mr-1.5" /> : <PinOff className="w-3.5 h-3.5 mr-1.5" />}
+          {scrollLocked ? "Locked" : "Auto-scroll"}
         </Button>
-      </div>
+      </CardHeader>
       <Separator />
       <CardContent className="flex-1 p-0 overflow-hidden">
         <ScrollArea className="h-full">
@@ -51,7 +53,12 @@ export function TranscriptPanel({ segments, scrollLocked, onScrollLockChange }: 
               <div key={seg.id} className="mb-3">
                 <div className="flex items-center gap-2 mb-1">
                   <Badge variant={seg.speaker === "interviewer" ? "secondary" : "default"}>
-                    {seg.speaker === "interviewer" ? "🎤 Interviewer" : "👤 You"}
+                    {seg.speaker === "interviewer" ? (
+                      <Mic className="w-3 h-3 mr-1" />
+                    ) : (
+                      <User className="w-3 h-3 mr-1" />
+                    )}
+                    {seg.speaker === "interviewer" ? "Interviewer" : "You"}
                   </Badge>
                   <span className="text-xs text-muted-foreground">{formatTime(seg.startMs)}</span>
                 </div>
