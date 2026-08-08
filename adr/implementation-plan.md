@@ -11,6 +11,7 @@
 
 ## Table of Contents
 
+0. [Pre-Build Prerequisites](#pre-build-prerequisites) — **Gates Epic 1**
 1. [Product Vision](#product-vision)
 2. [User Personas](#user-personas)
 3. [Non-Functional Requirements](#non-functional-requirements)
@@ -27,6 +28,7 @@
 14. [Epic 8: Session Recording & Post-Mortem (P2)](#epic-8-session-recording--post-mortem-p2)
 15. [Epic 9: Compatibility & Migration (Cross-cutting)](#epic-9-compatibility--migration-cross-cutting)
 16. [Release Checklist](#release-checklist)
+17. [Open Questions Resolved by This Revision](#open-questions-resolved-by-this-revision)
 
 ---
 
@@ -325,6 +327,50 @@ npx shadcn@latest add accordion collapsible hover-card resizable
 
 ---
 
+## Pre-Build Prerequisites
+
+> **Gate:** Complete before writing any Epic 1 code. These resolve the control-boundary and API-assumption risks that would otherwise surface as rework mid-P0.
+
+### PRE-001: Realtime API capability verification (0.5d)
+Verify against the live API before designing on top of it. Each assumption below is load-bearing for the architecture; if any fails, the affected ADR/ticket must be revised before implementation.
+
+| Assumption | How to verify | If it fails |
+|------------|----------------|-------------|
+| `session.update` applies `instructions` to the *next* response, not the in-flight one | Start a session, send a response, `session.update` mid-response, observe | ADR-015 phase-aware prompts must be batched to turn boundaries; HUMAN-002 re-scoped |
+| `response.create` has no "delay before response" parameter | Read API reference; try `response.create` with a timing field | HUMAN-003 pacing MUST be client-side audio gating, not prompt instructions |
+| `turn_detection` `silence_duration_ms` is a single threshold, not a floor+ceiling | Read API reference; confirm there's no `max_silence_duration_ms` | TURN-003 thinking-time MUST be client-side UX only, not VAD config |
+| `conversation.item.input_audio_transcription.completed` fires after turn-end, not at turn-end | Start session, speak, observe event timing vs. `input_audio_buffer.speech_stopped` | State machine needs a different turn-end signal source |
+| `input_audio_buffer.speech_started` / `speech_stopped` are the authoritative turn-boundary signals | Observe event order during a known turn | These become the primary state-transition triggers |
+| Tools (`submit_answer`, `request_hint`, `end_session`) are function tools the model calls, not client-side functions | Send tool definitions, observe model invoking them | State transitions driven by tool-call events, not transcript parsing |
+
+Document results in `adr/realtime-api-verification.md` and update affected tickets.
+
+### PRE-002: Event-contract document (1d)
+
+The state machine (STATE-001) and the Realtime API are both driving the conversation. This contract defines who emits what, who consumes it, and how it reaches the backend. **Without this, STATE-001 is a class with no inputs.**
+
+For each state transition in ADR-017, specify:
+
+| Transition | Trigger event | Emitted by | Transport to backend | Backend action |
+|------------|---------------|------------|----------------------|----------------|
+| `LOBBY → INTRO` | User clicks "Start" | Electron | POST `/api/v2/voice/session/start` | Create session, transition, return token |
+| `INTRO → QUESTION_ASKED` | `response.audio_transcript.done` (intro completes) | OpenAI → Electron (data channel) | POST `/api/v2/voice/state/transition` | Transition, persist context |
+| `QUESTION_ASKED → CANDIDATE_ANSWERING` | `input_audio_buffer.speech_started` (candidate speaks) | OpenAI → Electron (data channel) | POST `/api/v2/voice/state/transition` | Transition |
+| `CANDIDATE_ANSWERING → FOLLOW_UP \| TRANSITION` | `conversation.item.input_audio_transcription.completed` + turn-end signal (PTT: button release; VAD: `speech_stopped` + silence) | Electron (client-derived) | POST `/api/v2/voice/state/transition` | Transition, trigger eval if needed |
+| `FOLLOW_UP → CANDIDATE_ANSWERING` | `input_audio_buffer.speech_started` | OpenAI → Electron | POST (same) | Transition |
+| `* → ERROR_RECOVERY` | `RTCPeerConnection.onconnectionstatechange = failed` | Electron | POST `/api/v2/voice/state/error` | Transition, start recovery |
+
+**Client→backend transport:** SSE is server→client only. All transition triggers from the client use POST `/api/v2/voice/state/transition` with `{ session_id, event, context, timestamp_ms }`. This endpoint is the single ingress for state machine input.
+
+**Tool-call handling:** When the Realtime API model invokes `submit_answer` / `request_hint` / `end_session`, the data channel emits `response.function_call_arguments.done`. Electron forwards the tool call to the backend via the same `/state/transition` endpoint with `event: "tool_call"` and the tool name/args. The backend maps tool calls to transitions:
+- `submit_answer` → `CANDIDATE_ANSWERING → TRANSITION` (trigger eval)
+- `request_hint` → stay in `CANDIDATE_ANSWERING`, inject hint via `response.create`
+- `end_session` → `* → WRAP_UP`
+
+Output: `adr/event-contract.md`. This document gates STATE-001 implementation.
+
+---
+
 ## Epic 1: Voice Infrastructure (P0)
 
 > **Goal:** Establish the WebRTC audio pipeline so a user can speak and hear the interviewer.
@@ -444,8 +490,19 @@ shadcn components:
       <Button> "Sounds good" / <Button variant="outline"> "Try again"
 ```
 
-**VOICE-004: Fallback pipeline (Practice Mode)** (2d)
+**VOICE-004: Fallback pipeline (Practice Mode)** — **DEFERRED to post-P0** (6–8d)
 ```
+⚠️ SCOPE NOTE: Originally estimated 2d. This is a second STT+LLM+TTS product
+with its own transport (WebSocket vs WebRTC), not a thin fallback. Building
+it at 2d would ship a broken pipeline. Practice Mode is the cost-free
+default in the design doc, so it matters — but a half-working local voice
+pipeline is worse than no voice.
+
+Decision: Ship P0 as Exam Mode only. Add a "Practice Mode coming soon"
+gate in the LOBBY (disabled <ToggleGroupItem>). Build Practice Mode as the
+first P1 ticket. This protects the P0 timeline and lets the Realtime API
+integration stabilize before the parallel local pipeline is built.
+
 Module: voice/fallback.py (backend)
 Module: src/renderer/voice/PracticeMode.ts (frontend)
 
@@ -468,6 +525,9 @@ Latency budget (Practice Mode):
   Piper TTS: ~300ms
   Network (local): ~50ms
   Total: ~1.5–2.5s (acceptable for practice)
+
+Open question (design-doc Q5): Is Piper TTS acceptable quality? Test with
+5 users before committing to the full pipeline.
 
 shadcn components: Same UI as Exam Mode, with <Badge> "Practice Mode" indicator
 ```
@@ -493,11 +553,27 @@ shadcn components: Same UI as Exam Mode, with <Badge> "Practice Mode" indicator
 
 #### Implementation tickets
 
-**VOICE-005: Cost tracking & display** (1d)
+**VOICE-005: Cost tracking & display** (1.5d)
 ```
 Backend: voice/cost.py
   - calculate_estimate(preset) → { min_cost, max_cost, per_minute }
   - GET /api/v2/voice/session/{id}/cost → current running cost
+  - POST /api/v2/voice/session/{id}/cost/record → append ledger row
+    (called by client when forwarding response.done events — see note)
+  - Reconciliation cron: GET /api/v2/voice/session/{id}/reconcile
+    Queries OpenAI billing/usage API for the session's actual token +
+    audio minutes cost, compares to summed ledger rows, logs variance.
+    Run nightly. The 10% accuracy release gate (P0) is validated against
+    this reconciliation, NOT against the live ledger — because the ledger
+    depends on the client forwarding response.done events, which are
+    lost if the data channel drops or the client crashes.
+
+  Ledger gap handling:
+    If client disconnects mid-session, response.done events are lost.
+    On session end (or ERROR_RECOVERY → end), backend marks the session
+    as "cost_unverified" and the reconciliation cron backfills from the
+    billing API. Display "final cost pending" in the debrief until
+    reconciliation completes.
 
 Frontend: src/renderer/components/CostIndicator.tsx
   shadcn components:
@@ -542,9 +618,16 @@ Frontend: src/renderer/components/CostIndicator.tsx
 
 #### Implementation tickets
 
-**STATE-001: State machine core** (2d)
+**STATE-001: State machine core** (1d + 2d integration)
 ```
 Module: voice/state_machine.py
+
+⚠️ GATE: Depends on PRE-002 (event-contract document). Do not implement
+the transition() ingress until the event→transition mapping is defined.
+The 1d estimate covers the class + transition guards + persistence + SSE
+emission. The 2d integration covers wiring the POST /state/transition
+endpoint to consume the events defined in PRE-002 and the client
+forwarding logic in TURN-001. Total 3d.
 
 class InterviewState(Enum):
     LOBBY = "lobby"
@@ -571,6 +654,29 @@ class InterviewStateMachine:
         # ERROR_RECOVERY can transition TO any state (resume) or SESSION_ENDED
         # Any active state can transition TO ERROR_RECOVERY
     }
+    
+    # Event→transition map (derived from PRE-002 event contract)
+    EVENT_MAP = {
+        "session_start":         (None, LOBBY, INTRO),
+        "intro_complete":       (INTRO, None, QUESTION_ASKED),
+        "candidate_speech_started": (QUESTION_ASKED, None, CANDIDATE_ANSWERING),
+        "turn_end":              (CANDIDATE_ANSWERING, None, FOLLOW_UP, TRANSITION),
+        "followup_complete":     (FOLLOW_UP, None, CANDIDATE_ANSWERING, TRANSITION),
+        "next_question":         (TRANSITION, None, QUESTION_ASKED),
+        "last_question_done":    (TRANSITION, None, WRAP_UP),
+        "wrap_up_complete":      (WRAP_UP, None, DEBRIEF),
+        "debrief_complete":      (DEBRIEF, None, SESSION_ENDED),
+        "error":                 (None, None, ERROR_RECOVERY),
+        "resume":                (ERROR_RECOVERY, None, None),  # to last state
+    }
+    
+    def handle_event(self, event_name, context):
+        """Single ingress point — called by POST /state/transition.
+        Maps event_name to a transition via EVENT_MAP, validates against
+        TRANSITIONS, persists, emits SSE. This is what the client calls
+        (see TURN-001 endSpeaking, PRE-002 contract)."""
+        target = self.EVENT_MAP[event_name].resolve(self.current)
+        self.transition(target, context)
     
     def transition(self, to_state, context):
         if to_state not in self.TRANSITIONS[self.current]:
@@ -644,6 +750,85 @@ shadcn components:
   Completed states show ✓ icon
 ```
 
+**STATE-004: SSE reconnection & dual-channel resilience** (0.5d)
+```
+Module: src/renderer/voice/SSEManager.ts
+
+ADR-013 calls for "reconnection logic needed for both [SSE and WebRTC]
+independently." STATE-002 handles WebRTC reconnect. This ticket handles
+the SSE channel — if SSE drops while WebRTC persists, the client loses
+all state machine updates, cost ticks, and pacing events.
+
+class SSEManager {
+    private eventSource: EventSource
+    private reconnectAttempts = 0
+    private maxAttempts = 5
+    private backoffBaseMs = 1000
+    
+    connect(url: string, sessionId: string) {
+        this.eventSource = new EventSource(`${url}?session_id=${sessionId}`)
+        this.eventSource.onerror = () => this.reconnect(url, sessionId)
+    }
+    
+    private async reconnect(url: string, sessionId: string) {
+        this.eventSource.close()
+        if (this.reconnectAttempts >= this.maxAttempts) {
+            // Surface to user — SSE is the data lifeline
+            emit("sse_failed")
+            return
+        }
+        await sleep(this.backoffBaseMs * 2 ** this.reconnectAttempts)
+        this.reconnectAttempts++
+        // On reconnect, request full state resync:
+        //   GET /api/v2/voice/session/{id}/state → { current_state, context, last_event_seq }
+        // This recovers any transitions missed during the disconnect window.
+        await this.resyncState(sessionId)
+        this.connect(url, sessionId)
+    }
+}
+
+Backend: GET /api/v2/voice/session/{id}/state
+  Returns current state machine snapshot + last event sequence number.
+  Used by SSEManager on reconnect to recover missed transitions.
+
+Event sequencing:
+  All SSE events include a monotonically increasing `seq` field.
+  Client tracks last received `seq`. On reconnect, client passes
+  `?since=<last_seq>` to the SSE endpoint; backend replays missed
+  events from an in-memory ring buffer (capped at 100 events, ~5 min
+  window — matches the crash-recovery window in ADR-017).
+```
+
+**STATE-005: Minimal session event log (P0)** (0.5d)
+```
+Module: voice/event_log.py (backend)
+
+A minimal version of RECORD-002, pulled forward to P0. You need
+timestamped event logging DURING development to debug timing and
+turn-boundary issues — waiting until P2 (RECORD-002) costs days of
+debugging with no visibility.
+
+class SessionEventLog:
+    def log(self, session_id, event_type, data, timestamp_ms):
+        # Single table, append-only, no playback UI in P0
+        voice_events.insert({
+            session_id, event_type, data (JSONB), timestamp_ms
+        })
+    
+    def get_timeline(self, session_id):
+        # Read-only API for debugging during P0
+        return voice_events.where(session_id=session_id).order_by(timestamp_ms)
+
+What's logged (every event from PRE-002 contract):
+  - State transitions: { from, to, context, latency_ms }
+  - Realtime API events: { type, seq, payload_summary }
+  - Client signals: { ptt_release, barge_in, scroll_lock }
+  - Errors: { type, message, recovery_action }
+
+This is a strict subset of RECORD-002. When P2 lands, RECORD-002
+extends this table with playback-specific event types — no rewrite.
+```
+
 ---
 
 ## Epic 3: Turn-Taking Controls (P0→P1)
@@ -672,12 +857,33 @@ class TurnManager {
     onKeyDown(e: KeyboardEvent):
         if e.code === "Space" && !this.isHolding:
             this.isHolding = true
-            this.startSpeaking()  // unmute mic track, send input_audio_buffer.commit on release
+            this.startSpeaking()
             
     onKeyUp(e: KeyboardEvent):
         if e.code === "Space" && this.isHolding:
             this.isHolding = false
-            this.endSpeaking()  // send conversation.item.create to signal turn end
+            this.endSpeaking()
+            
+    startSpeaking():
+        // 1. Unmute local mic track in the WebRTC peer connection
+        // 2. Notify backend of turn start (CANDIDATE_ANSWERING entry):
+        //    POST /api/v2/voice/state/transition
+        //    { event: "candidate_speech_started", timestamp_ms }
+        //    (See PRE-002 event contract — this is how the backend
+        //     learns the candidate began answering, triggering the
+        //     QUESTION_ASKED → CANDIDATE_ANSWERING transition.)
+        
+    endSpeaking():
+        // 1. Send input_audio_buffer.commit + conversation.item.create to
+        //    Realtime API data channel to signal turn end to the model
+        // 2. Notify backend — THIS IS THE PRIMARY STATE TRANSITION TRIGGER.
+        //    Without this POST, the backend state machine never learns the
+        //    candidate finished answering. The transcription.completed event
+        //    from OpenAI is NOT a reliable turn-end signal (it fires after
+        //    transcription completes, which can lag — see PRE-001/002).
+        //    POST /api/v2/voice/state/transition
+        //    { event: "turn_end", signal: "ptt_release", timestamp_ms }
+        //    Backend: CANDIDATE_ANSWERING → FOLLOW_UP | TRANSITION
 }
 
 Frontend: src/renderer/components/TurnKeyBar.tsx
@@ -734,21 +940,23 @@ shadcn components:
 Backend: voice/turn_detection.py
 
 def build_vad_config(preset, state):
-    base_config = {
+    # NOTE: silence_duration_ms is a SINGLE threshold — the turn-end trigger.
+    # It is NOT a floor+ceiling. Setting it to 15s for "thinking time" would
+    # make every candidate wait 15s for a response after a complete answer.
+    # Thinking-time is handled client-side (see TURN-005), NOT via VAD config.
+    # See PRE-001 verification result — this assumption is load-bearing.
+    return {
         "type": "server_vad",
         "threshold": preset.vad_threshold or 0.5,
         "prefix_padding_ms": 300,
         "silence_duration_ms": preset.silence_duration_ms or 1500,
     }
-    
-    # Thinking-time override when in CANDIDATE_ANSWERING state
-    if state == InterviewState.CANDIDATE_ANSWERING:
-        base_config["silence_duration_ms"] = max(
-            base_config["silence_duration_ms"],
-            preset.thinking_time_ms or 15000  # 15s default
-        )
-    
-    return base_config
+
+# No state-dependent override of silence_duration_ms.
+# session.update is NOT called on every state transition for VAD params —
+# VAD config is set once at session creation and left stable.
+# This avoids mid-turn session.update churn (which applies to future
+# responses, not the in-flight one — see PRE-001).
 
 Frontend settings in <PresetBuilder>:
   shadcn components:
@@ -762,7 +970,9 @@ Frontend settings in <PresetBuilder>:
       min={5000} max={60000} step={5000}  
       defaultValue={15000}
     />
-    
+    # Note: "Thinking time" controls the client-side UX affordance only
+    # (ThinkingTimer component, TURN-005), NOT the VAD silence_duration_ms.
+
   "Still thinking" indicator:
     When in CANDIDATE_ANSWERING and silence >3s:
     <Badge variant="outline" className="animate-pulse">
@@ -972,17 +1182,36 @@ System prompt composition:
       session_context={ question_index, total_questions, time_remaining }
   )
 
-Update Realtime API session instructions on each state transition:
+Update Realtime API session instructions at TURN BOUNDARIES only:
   session.update({ instructions: new_system_prompt })
+
+  CAVEAT: session.update applies to the NEXT response, not the in-flight one
+  (verify in PRE-001). Do NOT call session.update mid-turn — the new prompt
+  won't take effect until the interviewer's next response anyway, and the
+  churn risks confusing the model. Only update instructions when:
+    - A new question is about to be asked (TRANSITION → QUESTION_ASKED)
+    - A follow-up is about to be asked (CANDIDATE_ANSWERING → FOLLOW_UP)
+    - Entering WRAP_UP or DEBRIEF
+  
+  For mid-turn context that the model needs immediately (e.g. candidate just
+  said something relevant), prefer `conversation.item.create` with a system
+  message rather than rewriting the whole instructions.
 ```
 
-**HUMAN-003: Response pacing engine** (1d)
+**HUMAN-003: Response pacing engine** (1.5d)
 ```
 Backend: voice/pacing.py
 
 class PacingEngine:
     def calculate_pause_ms(self, answer_quality_signal, phase):
-        """Determine how long interviewer pauses before responding."""
+        """Determine how long interviewer pauses before responding.
+        
+        This value is consumed by the CLIENT audio gate (see ClientPacingGate
+        below), NOT by prompt instructions. LLMs do not reliably obey numeric
+        pause instructions, and the Realtime API has no 'delay before response'
+        parameter on response.create (see PRE-001 verification). Deterministic
+        pacing requires client-side audio gating.
+        """
         if phase == "intro":
             return 300  # Quick, welcoming
         
@@ -1013,11 +1242,54 @@ class PacingEngine:
         }
         return random.choice(phrases[answer_quality])
 
-Implementation in Realtime API:
-  The pacing is achieved by including timing instructions in the system prompt:
-  "After the candidate finishes answering, pause for about {pause_ms/1000} seconds
-   before responding. Start with: '{transition_phrase}'"
+Backend exposes pacing decision via SSE (sent with the turn-end transition):
+  SSE event: { type: "pacing", pause_ms: <int>, transition_phrase: <str> }
+  The client consumes this to gate audio playback (see ClientPacingGate).
+
+Frontend: src/renderer/voice/ClientPacingGate.ts
 ```
+class ClientPacingGate {
+    // Intercepts the remote audio track before it reaches <audio>.
+    // On turn-end (transition event received), mutes playback via GainNode,
+    // waits pause_ms, then ramps volume 0→1 over 100ms.
+    //
+    // This is the ONLY reliable pacing control surface. Prompt-based
+    // timing instructions do not work (see PRE-001). The Realtime API
+    // begins streaming audio immediately on response.create; we gate
+    // the OUTPUT, not the generation.
+    
+    private gain: GainNode
+    private targetMs: number = 0
+    
+    constructor(audioContext: AudioContext, remoteStream: MediaStream) {
+        const source = audioContext.createMediaStreamSource(remoteStream)
+        this.gain = audioContext.createGain()
+        this.gain.gain.value = 1.0
+        source.connect(this.gain).connect(audioContext.destination)
+    }
+    
+    async gate(pauseMs: number) {
+        this.gain.gain.value = 0  // mute interviewer audio immediately
+        await sleep(pauseMs)
+        // ramp back up over 100ms to avoid click
+        this.gain.gain.linearRampToValueAtTime(
+            1.0, audioContext.currentTime + 0.1
+        )
+    }
+    
+    // Called on barge-in: instant mute (0ms ramp) — see TURN-004
+    instantMute() { this.gain.gain.value = 0 }
+}
+
+Wiring:
+  On SSE { type: "pacing" } → clientPacingGate.gate(event.pause_ms)
+  On barge-in (TURN-004) → clientPacingGate.instantMute()
+```
+
+Note: `answer_quality_signal` for pacing is derived from a fast T1 quick-score
+on the completed turn's transcript (post-turn, ~300ms). If the T1 score is not
+ready when the transition event fires, default to `base` (800ms) — do not block
+the audio gate on model latency. The quick-score is best-effort.
 
 **HUMAN-004: Anti-robotic safeguards** (0.5d)
 ```
@@ -1393,8 +1665,13 @@ System prompt modifier (appended when pressure simulation enabled):
      - "I'm not fully convinced. Can you walk me through the math?"
      
   2. SILENCE PRESSURE (use after weak/short answers):
-     When the candidate gives a short or vague answer, pause for 3-4 seconds
-     before responding. Let the silence hang. Then say something like:
+     NOTE: The 3-4s silence is NOT achieved via prompt instruction (see
+     HUMAN-003 — LLMs don't obey numeric pause instructions reliably).
+     Instead, the pacing engine (HUMAN-003) sets pause_ms=3500 for
+     weak answers when pressure mode is on, and the ClientPacingGate
+     enforces it deterministically. The prompt only instructs the
+     model on WHAT to say after the silence, not how long to wait:
+     After a weak/short answer, say one of:
      - "...anything else you'd add to that?"
      - "Hmm. Okay."
      (Do NOT fill the silence with filler phrases)
@@ -1415,6 +1692,67 @@ Difficulty escalation (post-turn, not real-time):
         if recent_avg >= 4.0:
             return min(current_level + 1, 5)
         return current_level
+    
+    def pressure_pause_ms(answer_quality, pressure_enabled):
+        """Overrides PacingEngine for silence pressure. Returns pause_ms
+        for the ClientPacingGate. Weak answer + pressure on → 3500ms."""
+        if pressure_enabled and answer_quality == "weak":
+            return 3500
+        return None  # fall through to PacingEngine default
+```
+
+**COACH-005: Structure detector** (1d)
+```
+⚠️ This was in ADR-019's signal table but missing from the original
+   implementation plan. CoachingPanel references `isStructured` with
+   no computation behind it.
+
+Backend: voice/structure.py
+  POST /api/v2/voice/coaching/structure
+    Input: { session_id, turn_id, transcript_segment }
+    1. Call T1 classifier with prompt:
+       "Is this interview answer following a structured format (STAR,
+        problem-clarification-then-solution, etc.)? Return JSON:
+        { structured: bool, format: string|null, suggestion: string }"
+    2. Cache result for the turn (one call per turn-end, not per segment)
+    3. Emit SSE: { type: "coaching", signal: "structure", data } 
+       (Only sent after 30s of answering — per ADR-019 — to avoid
+       flagging incomplete answers prematurely.)
+
+Frontend: src/renderer/coaching/StructureDetector.ts
+  Consumes SSE structure events, updates CoachingPanel state.
+  shadcn components (in CoachingPanel):
+    {!isStructured && elapsedSeconds > 30 && (
+      <div className="p-2 bg-amber-50 rounded text-sm">
+        💡 Try structuring: Situation → Task → Action → Result
+      </div>
+    )}
+```
+
+**COACH-006: Answer length signal** (0.5d)
+```
+⚠️ This was in ADR-019's signal table but missing from the original
+   implementation plan.
+
+Module: src/renderer/coaching/AnswerLengthTracker.ts
+
+class AnswerLengthTracker {
+    // Word count of candidate's current answer, evaluated at turn-end.
+    // ADR-019: "Short answer — consider elaborating" if <50 words
+    // and turn-end detected.
+    
+    onTurnEnd(transcript: string) {
+        const wordCount = transcript.trim().split(/\s+/).length
+        const isShort = wordCount < 50
+        return { wordCount, isShort, suggestion: isShort
+            ? "Short answer — consider elaborating with a concrete example."
+            : null
+        }
+    }
+}
+
+Displayed in CoachingPanel at turn-end as a transient <Badge variant="outline">.
+No backend call — pure client-side computation on the transcript.
 ```
 
 ---
@@ -1629,6 +1967,75 @@ Frontend: src/renderer/components/PostMortemReport.tsx
   </Tabs>
 ```
 
+### US-013b: Deferred P2 items from ADRs 014 & 015
+
+⚠️ These were in the design doc (ADR-014 P2 manual tap, ADR-015 P2
+   backchannels, design-doc P2-01/P2-02) but missing from the original
+   implementation plan. Listed here to make the scope explicit.
+
+**TURN-006: Manual tap turn mode** (1d)
+```
+ADR-014 P2 / design-doc P2-01. Third turn-taking option: candidate taps
+a "Done" button in the UI to explicitly yield the turn. Combines with
+VAD: system listens via VAD but waits for the tap to confirm turn end.
+
+Module: src/renderer/voice/TurnManager.ts (extended)
+
+manual mode:
+  onDoneTap():
+    1. Send input_audio_buffer.commit + conversation.item.create to
+       Realtime API data channel
+    2. POST /api/v2/voice/state/transition
+       { event: "turn_end", signal: "manual_tap", timestamp_ms }
+       (Same backend contract as TURN-001 PTT release — backend doesn't
+        care which signal triggered turn_end, only that it arrived.)
+
+UI: <Button> in <TurnKeyBar> labeled "Done ✓", enabled only in manual
+mode. In VAD+manual hybrid: VAD shows "listening" state, but the
+interviewer does NOT auto-respond on silence — it waits for the tap.
+The "Still thinking" indicator (TURN-005) stays visible until tap.
+```
+
+**HUMAN-005: Backchannel injection (experimental)** (2d)
+```
+ADR-015 P2 / design-doc P2-02. Client-side playback of pre-recorded
+backchannel clips ("mm-hmm", "okay", "interesting") during candidate
+speech. NOT generated by the Realtime API — local audio overlays.
+
+⚠️ Experimental — gated behind a feature flag, disabled by default until
+   tested with real users. The Realtime API can't both listen and speak
+   in the same turn without feedback/echo risk, so backchannels are
+   local audio overlays played at low volume (30-50%) over the candidate
+   audio path.
+
+Module: src/renderer/voice/BackchannelPlayer.ts
+
+class BackchannelPlayer {
+    private clips: Map<string, AudioBuffer>  // pre-loaded wav files
+    private lastBackchannelMs: number = 0
+    private minIntervalMs = 8000   // 8s minimum between backchannels
+    private maxIntervalMs = 15000  // trigger window
+    
+    onCandidateSpeechContinuous(durationMs: number) {
+        if (durationMs < minIntervalMs) return
+        if (durationMs > maxIntervalMs) return
+        if (now() - lastBackchannelMs < minIntervalMs) return
+        
+        // Play a random clip at 30-50% volume
+        const clip = randomChoice(["mm-hmm", "okay", "interesting"])
+        this.playAtVolume(this.clips[clip], 0.4)
+        this.lastBackchannelMs = now()
+    }
+    
+    // Clips loaded from assets/backchannels/*.wav at app startup.
+    // Randomize selection and timing to avoid repetition.
+}
+
+⚠️ Verify no echo/feedback loop with mic capture — backchannels must
+   NOT be captured by getUserMedia. Use echoCancellation: true (already
+   in VOICE-002) and test with real hardware before enabling.
+```
+
 ---
 
 ## Epic 9: Compatibility & Migration (Cross-cutting)
@@ -1735,16 +2142,94 @@ Unknown fields are silently preserved (open-world JSON):
   Implemented via Pydantic model_config = ConfigDict(extra="allow")
 ```
 
+**COMPAT-004: Backend authentication** (0.5d)
+```
+⚠️ SECURITY: The backend deploys as a container (ADR-012) reachable
+   over the network. Without auth, anyone with the base URL can create
+   sessions, run up OpenAI bills, and read transcripts. This is a P0
+   requirement for any non-local deployment.
+
+Module: voice/auth.py (backend) + Electron config
+
+Auth model: Shared-secret API key.
+  - Generate a random 32-byte key on first backend deploy.
+  - Electron config stores the key (in Electron safeStorage / OS keychain,
+    same path as the recording encryption key in RECORD-001).
+  - All /api/v2/* requests send header: Authorization: Bearer <key>
+  - Backend FastAPI middleware validates the header; 401 on mismatch.
+  - Local dev: key read from .env (already in .gitignore); no keychain
+    needed.
+  - Production: key passed via environment variable to the container.
+
+No user auth system (no login, no per-user accounts) — this is a
+single-user desktop app. The shared secret protects the network
+boundary. HTTPS enforced in production (Cloud Run / App Platform
+provides TLS termination).
+
+Also gate the SSE endpoints — EventSource doesn't support custom
+headers, so the session_id in the query string acts as a
+capability token (unguessable, tied to the authenticated session
+that created it). Confirm the session_id is checked against the
+calling key's sessions on the SSE handler.
+
+CI check: integration tests run with and without the key; unauthenticated
+requests to /api/v2/* MUST return 401.
+```
+
+**COMPAT-005: Error-recovery test coverage** (1d)
+```
+⚠️ ERROR_RECOVERY has 6 scenarios in ADR-017 and zero test tickets.
+   Error paths are where voice products fail in production.
+
+Tests (pytest, no frameworks beyond what's already in the backend):
+
+def test_webrtc_drop_reconnects():
+    # Simulate connectionstatechange → 'failed'
+    # Assert: 3 reconnect attempts with exponential backoff
+    # Assert: resume from last persisted state
+    # Assert: transcript preserved to drop point
+
+def test_mic_permission_revoked():
+    # Simulate getUserMedia() NotAllowedError
+    # Assert: state machine pauses
+    # Assert: error SSE emitted with type "mic_error"
+    # Assert: re-request flow available
+
+def test_api_503_falls_back_to_text():
+    # Simulate Realtime session creation 503
+    # Assert: graceful degradation to text mode (Exam-only P0; Practice
+    #   Mode is post-P0, so text mode is the only fallback)
+    # Assert: SSE { type: "mode_switch", to: "text" } emitted
+
+def test_answer_exceeds_time_limit():
+    # Advance timer to per-question max in CANDIDATE_ANSWERING
+    # Assert: gentle interrupt triggered, state → FOLLOW_UP or TRANSITION
+
+def test_evaluation_failure_flags_pending():
+    # T3 returns error / invalid schema
+    # Assert: question flagged "evaluation_pending" in debrief
+    # Assert: re-answer in text mode offered
+    # Assert: NOT silently skipped
+
+def test_sustained_latency_spike():
+    # Simulate RTT > 2s sustained for 10s
+    # Assert: connection quality indicator shown
+    # Assert: text-mode offer emitted after 10s threshold
+```
+
 ---
 
 ## Release Checklist
 
 ### P0 Release Gate
-- [ ] All VOICE-* tickets complete and tested
-- [ ] All STATE-* tickets complete and tested
-- [ ] TURN-001, TURN-002 complete (PTT only)
+- [ ] PRE-001 (Realtime API verification) complete — assumptions verified or tickets revised
+- [ ] PRE-002 (event-contract document) complete — gates STATE-001
+- [ ] All VOICE-* tickets complete and tested (VOICE-004 deferred)
+- [ ] All STATE-* tickets complete and tested (STATE-001 depends on PRE-002)
+- [ ] STATE-004 (SSE reconnect), STATE-005 (event log) complete
+- [ ] TURN-001, TURN-002 complete (PTT only) — includes backend notification
 - [ ] All TRANS-* tickets complete and tested
-- [ ] COMPAT-001 through COMPAT-003 complete
+- [ ] COMPAT-001 through COMPAT-005 complete (auth is a security gate)
 - [ ] NFR-01, NFR-04, NFR-05, NFR-12, NFR-13 validated
 - [ ] 5 complete voice interview sessions without crashes
 - [ ] Cost tracking accurate within 10% of actual OpenAI billing
@@ -1752,17 +2237,56 @@ Unknown fields are silently preserved (open-world JSON):
 
 ### P1 Release Gate
 - [ ] All TURN-003 through TURN-005 complete (VAD + barge-in)
-- [ ] All HUMAN-* tickets complete
+- [ ] VOICE-004 (Practice Mode) complete — was deferred from P0
+- [ ] All HUMAN-* tickets complete (HUMAN-003 uses ClientPacingGate, not prompts)
 - [ ] All PERSONA-* tickets complete
 - [ ] NFR-07 validated (WER <8% for technical vocab)
 - [ ] 3 sessions with each of the 4 default presets — naturalness score ≥3.5/5
 - [ ] No "as an AI" or banned phrases in 20 test sessions
+- [ ] Pacing targets (NFR table: pause realism 500–2000ms) validated via
+      ClientPacingGate instrumentation, not prompt adherence
 
 ### P2 Release Gate
-- [ ] All COACH-* tickets complete
+- [ ] All COACH-* tickets complete (including COACH-005 structure, COACH-006 answer length)
 - [ ] All RECORD-* tickets complete
+- [ ] TURN-006 (manual tap) complete
+- [ ] HUMAN-005 (backchannels) complete — feature flag default off, tested with real users
 - [ ] NFR-09 validated (filler detection >95%)
 - [ ] NFR-10 validated (AES-256 encryption)
 - [ ] Playback sync accuracy: transcript highlights within ±500ms of audio
 - [ ] Post-mortem report generates in <30s
 - [ ] Storage cleanup works correctly at 5GB threshold
+
+---
+
+## Open Questions Resolved by This Revision
+
+| Question | Resolution in this plan |
+|----------|--------------------------|
+| Does `session.update` apply mid-turn? | PRE-001 verifies before build; HUMAN-002 batches updates to turn boundaries |
+| How does pacing actually work? | HUMAN-003 — client-side audio gating (ClientPacingGate), not prompt instructions |
+| How does thinking-time work with VAD? | TURN-003 — client-side UX only, NOT `silence_duration_ms` override |
+| How does the backend learn turn-end in PTT? | TURN-001 — POST `/state/transition` on button release (authoritative signal) |
+| What triggers each state transition? | PRE-002 event-contract document — single ingress `/state/transition` endpoint |
+| Where is Practice Mode in the timeline? | VOICE-004 — deferred to P1 (post-P0); P0 ships Exam Mode only |
+| Missing structure detector? | COACH-005 — added |
+| Missing answer length signal? | COACH-006 — added |
+| Missing manual tap mode? | TURN-006 — added (P2) |
+| Missing backchannels? | HUMAN-005 — added (P2, experimental, feature-flagged) |
+| SSE reconnection? | STATE-004 — added with seq-based resync |
+| Event log during P0? | STATE-005 — minimal version pulled forward from P2 |
+| Cost ledger accuracy? | VOICE-005 — billing API reconciliation cron, gap handling |
+| Backend auth? | COMPAT-004 — shared-secret bearer token, P0 security gate |
+| Error recovery test coverage? | COMPAT-005 — 6 test cases covering all ADR-017 scenarios |
+
+### Open questions from design doc still unresolved
+
+These remain open (from design-doc §Open Questions) and are not blocked by
+the implementation plan — they affect content/quality, not architecture:
+
+1. Question bank sourcing (hand-authored vs generated-then-reviewed)
+2. Rubric authorship (fixed per type vs per-question)
+3. Distillation trigger threshold (500 examples — revisit after 100)
+4. Voice provider strategy (OpenAI-only vs ElevenLabs hybrid — P2 eval)
+5. Local TTS quality (Piper acceptable? — test in VOICE-004 P1 work)
+6. Non-native speaker filler patterns (deferred: English defaults first)
