@@ -97,6 +97,12 @@ export class WebRTCManager {
     }
   }
 
+  async reconnect(ephemeralKey: string, iceServers: RTCIceServer[]): Promise<void> {
+    // ponytail: tear down old connection, re-establish with new token (same session)
+    this.disconnect();
+    await this.connect(ephemeralKey, iceServers);
+  }
+
   disconnect(): void {
     this.dataChannel?.close();
     this.peerConnection?.close();

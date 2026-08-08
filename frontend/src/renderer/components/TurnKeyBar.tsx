@@ -1,6 +1,18 @@
 import { Mic } from "lucide-react";
 import { Button } from "@/renderer/components/ui/button";
 import { Badge } from "@/renderer/components/ui/badge";
+import { ToggleGroup, ToggleGroupItem } from "@/renderer/components/ui/toggle-group";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/renderer/components/ui/alert-dialog";
 
 type TurnMode = "ptt" | "vad" | "manual";
 
@@ -25,32 +37,21 @@ export function TurnKeyBar({
 }: TurnKeyBarProps) {
   return (
     <div className="flex flex-col gap-3 items-center">
-      <div className="flex gap-2">
-        <button
-          onClick={() => onModeChange("ptt")}
-          className={`px-3 py-1 rounded-md text-xs font-medium border transition-colors ${
-            mode === "ptt"
-              ? "bg-slate-900 text-white border-slate-900"
-              : "bg-transparent text-slate-600 border-slate-300"
-          }`}
-        >
-          Push-to-Talk
-        </button>
-        <button
-          disabled
-          title="Coming in P1"
-          className={`px-3 py-1 rounded-md text-xs font-medium border opacity-40 cursor-not-allowed bg-transparent text-slate-600 border-slate-300`}
-        >
+      <ToggleGroup
+        type="single"
+        value={mode}
+        onValueChange={(v) => v && onModeChange(v as TurnMode)}
+        variant="outline"
+        size="sm"
+      >
+        <ToggleGroupItem value="ptt">Push-to-Talk</ToggleGroupItem>
+        <ToggleGroupItem value="vad" disabled>
           Auto-detect
-        </button>
-        <button
-          disabled
-          title="Coming in P2"
-          className={`px-3 py-1 rounded-md text-xs font-medium border opacity-40 cursor-not-allowed bg-transparent text-slate-600 border-slate-300`}
-        >
+        </ToggleGroupItem>
+        <ToggleGroupItem value="manual" disabled>
           Manual
-        </button>
-      </div>
+        </ToggleGroupItem>
+      </ToggleGroup>
 
       <div className="flex gap-2 items-center">
         {mode === "ptt" && (
@@ -70,9 +71,25 @@ export function TurnKeyBar({
             Done ✓
           </Button>
         )}
-        <Button variant="outline" size="lg" onClick={onEndSession}>
-          End Session
-        </Button>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="outline" size="lg">
+              End Session
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>End this interview?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Your session will wrap up and return you to the lobby. This cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={onEndSession}>End Session</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
       {mode === "ptt" && (
         <Badge variant="outline" className="text-xs">

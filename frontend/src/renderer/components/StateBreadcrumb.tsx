@@ -1,4 +1,5 @@
 import { Badge } from "@/renderer/components/ui/badge";
+import { Separator } from "@/renderer/components/ui/separator";
 
 interface StateBreadcrumbProps {
   currentState: string;
@@ -28,7 +29,7 @@ export function StateBreadcrumb({ currentState, questionIndex, totalQuestions }:
 
         return (
           <div key={state.key} className="flex items-center gap-1">
-            {idx > 0 && <span className="text-slate-300">→</span>}
+            {idx > 0 && <Separator orientation="vertical" className="h-3" />}
             <Badge
               variant={isActive ? "default" : "outline"}
               className={

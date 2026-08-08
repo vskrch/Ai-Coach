@@ -15,7 +15,7 @@ interface RealtimeEvent {
 }
 
 type TranscriptCallback = (segments: TranscriptSegment[]) => void;
-type SaveSegmentFn = (speaker: string, text: string, startMs: number, endMs: number) => Promise<void>;
+type SaveSegmentFn = (speaker: string, text: string, startMs: number, endMs: number) => Promise<unknown>;
 
 export class TranscriptManager {
   private segments: TranscriptSegment[] = [];

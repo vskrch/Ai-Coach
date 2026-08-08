@@ -1,16 +1,33 @@
-import { useEffect, useRef, useState } from "react";
-import { Card } from "@/renderer/components/ui/card";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Keyboard } from "lucide-react";
+import { Card, CardContent } from "@/renderer/components/ui/card";
 import { Button } from "@/renderer/components/ui/button";
+import { Skeleton } from "@/renderer/components/ui/skeleton";
 import { TurnKeyBar } from "@/renderer/components/TurnKeyBar";
 import { TranscriptPanel } from "@/renderer/components/TranscriptPanel";
 import { StateBreadcrumb } from "@/renderer/components/StateBreadcrumb";
 import { ConnectionStatus } from "@/renderer/components/ConnectionStatus";
 import { CostIndicator } from "@/renderer/components/CostIndicator";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/renderer/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableRow,
+} from "@/renderer/components/ui/table";
 import { WebRTCManager } from "@/renderer/voice/WebRTCManager";
 import { TurnManager } from "@/renderer/voice/TurnManager";
 import { SSEManager } from "@/renderer/voice/SSEManager";
 import { TranscriptManager, type TranscriptSegment } from "@/renderer/voice/TranscriptManager";
 import { api, type Preset, type Persona } from "@/renderer/lib/api";
+import { toast } from "sonner";
 
 interface LiveInterviewProps {
   preset: Preset;
@@ -18,6 +35,7 @@ interface LiveInterviewProps {
   sessionMode: string;
   turnTakingMode: string;
   onExit: () => void;
+  onDebrief: (sessionId: string) => void;
 }
 
 export function LiveInterview({
@@ -26,6 +44,7 @@ export function LiveInterview({
   sessionMode,
   turnTakingMode,
   onExit,
+  onDebrief,
 }: LiveInterviewProps) {
   const [transcript, setTranscript] = useState<TranscriptSegment[]>([]);
   const [currentState, setCurrentState] = useState("lobby");
@@ -35,17 +54,33 @@ export function LiveInterview({
   const [connectionState, setConnectionState] = useState<RTCPeerConnectionState | null>(null);
   const [costUsd, setCostUsd] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(true);
+  const [showTimeoutDialog, setShowTimeoutDialog] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   const webrtcRef = useRef<WebRTCManager | null>(null);
   const turnManagerRef = useRef<TurnManager | null>(null);
   const sseManagerRef = useRef<SSEManager | null>(null);
   const transcriptManagerRef = useRef<TranscriptManager | null>(null);
   const sessionIdRef = useRef<string>("");
-  // Real measured audio duration per turn (replaces the fabricated 5s constant):
-  // candidate speaking time + interviewer response wall-time per response.done.
   const holdStartRef = useRef<number>(0);
   const candidateAudioMsRef = useRef(0);
   const responseStartRef = useRef<number>(0);
+  const sessionStartRef = useRef<number>(0);
+
+  const handleEndSession = useCallback(async () => {
+    const sid = sessionIdRef.current;
+    if (sid) {
+      await api.transitionState(sid, "end_session", {}).catch(() => {});
+    }
+    webrtcRef.current?.disconnect();
+    sseManagerRef.current?.disconnect();
+    if (sid) {
+      onDebrief(sid);
+    } else {
+      onExit();
+    }
+  }, [onDebrief, onExit]);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,14 +96,35 @@ export function LiveInterview({
         if (cancelled) return;
 
         sessionIdRef.current = session.session_id;
+        sessionStartRef.current = Date.now();
 
         const webrtc = new WebRTCManager();
         webrtcRef.current = webrtc;
 
         webrtc.onConnectionStateChange = (state) => {
           setConnectionState(state);
-          if (state === "failed" || state === "disconnected") {
-            void api.reportError(session.session_id, "connection_drop");
+          if (state === "failed") {
+            toast.error("Connection failed");
+            void api.reportError(session.session_id, "connection_drop")
+              .then((res) => {
+                if (res.recovered && res.token) {
+                  toast.success("Reconnecting...");
+                  void webrtc.reconnect(res.token, session.ice_servers)
+                    .then(() => toast.success("Reconnected"))
+                    .catch(() => toast.error("Reconnect failed — please restart"));
+                } else if (res.fallback === "text_mode") {
+                  toast.warning("Connection lost. Text fallback not available in P0.");
+                } else {
+                  toast.error("Connection lost permanently");
+                }
+              })
+              .catch(() => toast.error("Error recovery failed"));
+          }
+          if (state === "disconnected") {
+            toast.warning("Connection dropped. Attempting reconnect...");
+          }
+          if (state === "connected") {
+            toast.success("Connected to interview");
           }
         };
 
@@ -109,9 +165,7 @@ export function LiveInterview({
                 tokens_out: usage?.output_tokens ?? 0,
                 audio_duration_seconds: Math.round(audioDurationSec * 100) / 100,
               })
-              .catch(() => {});
-            void api
-              .getCost(session.session_id)
+              .then(() => api.getCost(session.session_id))
               .then((c) => setCostUsd(c.cost_usd))
               .catch(() => {});
           }
@@ -129,8 +183,12 @@ export function LiveInterview({
               candidateAudioMsRef.current += Date.now() - holdStartRef.current;
               holdStartRef.current = 0;
             }
-            const result = await api.transitionState(session.session_id, event, context);
-            setCurrentState(result.to_state);
+            try {
+              const result = await api.transitionState(session.session_id, event, context);
+              setCurrentState(result.to_state);
+            } catch (e) {
+              toast.error("State transition failed", { description: e instanceof Error ? e.message : undefined });
+            }
           },
           (muted) => webrtc.muteLocalAudio(muted),
           (msg) => webrtc.sendDataChannelMessage(msg)
@@ -156,17 +214,24 @@ export function LiveInterview({
               setCurrentState(event.current_state as string);
             }
           },
-          () => setError("Connection lost. Please restart the session.")
+          () => {
+            setError("Connection lost. Please restart the session.");
+            toast.error("Connection lost permanently");
+          }
         );
         sseManager.connect();
         sseManagerRef.current = sseManager;
 
-        // Start the interview
         const result = await api.transitionState(session.session_id, "session_start", {});
         setCurrentState(result.to_state);
+        setConnecting(false);
+        toast.success("Interview started");
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : "Failed to start session");
+          const msg = e instanceof Error ? e.message : "Failed to start session";
+          setError(msg);
+          setConnecting(false);
+          toast.error("Failed to start session", { description: msg });
         }
       }
     }
@@ -185,6 +250,34 @@ export function LiveInterview({
     };
   }, [persona.id, preset.id, sessionMode, turnTakingMode]);
 
+  // Session timeout warning (preset.duration_minutes - 5 min)
+  useEffect(() => {
+    const warningMs = Math.max((preset.duration_minutes - 5) * 60 * 1000, 60000);
+    const timeoutMs = preset.duration_minutes * 60 * 1000;
+    const warningTimer = setTimeout(() => {
+      toast.warning("5 minutes remaining", { description: "Your session will end soon." });
+    }, warningMs);
+    const timeoutTimer = setTimeout(() => {
+      setShowTimeoutDialog(true);
+    }, timeoutMs);
+    return () => {
+      clearTimeout(warningTimer);
+      clearTimeout(timeoutTimer);
+    };
+  }, [preset.duration_minutes]);
+
+  // Keyboard shortcuts: ? to toggle help
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "?" || (e.shiftKey && e.key === "/")) {
+        e.preventDefault();
+        setShowShortcuts((s) => !s);
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, []);
+
   const handleHoldStart = () => {
     setIsHolding(true);
     void turnManagerRef.current?.startSpeaking();
@@ -195,74 +288,123 @@ export function LiveInterview({
     void turnManagerRef.current?.endSpeaking();
   };
 
-  const handleEndSession = async () => {
-    const sid = sessionIdRef.current;
-    if (sid) {
-      // end_session is valid from every non-terminal state (state machine maps it
-      // to WRAP_UP / DEBRIEF / SESSION_ENDED depending on where we are).
-      await api.transitionState(sid, "end_session", {}).catch(() => {});
-    }
-    webrtcRef.current?.disconnect();
-    sseManagerRef.current?.disconnect();
-    onExit();
-  };
-
   return (
-    <div className="min-h-screen bg-slate-50 p-4">
+    <div className="min-h-screen bg-background p-4">
+      <div className="flex justify-end mb-2">
+        <Button variant="ghost" size="sm" onClick={() => setShowShortcuts(true)}>
+          <Keyboard className="w-4 h-4 mr-2" />
+          Shortcuts
+        </Button>
+      </div>
+
       {error && (
-        <div className="mb-4 p-3 bg-red-100 border border-red-300 rounded-lg text-red-700 text-sm">
-          {error}
-          <Button variant="outline" size="sm" className="ml-4" onClick={onExit}>
-            Back to Lobby
-          </Button>
+        <Card className="mb-4 border-destructive">
+          <CardContent className="pt-6 flex items-center justify-between">
+            <p className="text-sm text-destructive">{error}</p>
+            <Button variant="outline" size="sm" onClick={onExit}>
+              Back to Lobby
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {connecting && (
+        <div className="min-h-screen bg-background p-4 max-w-3xl mx-auto space-y-4">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-64 w-full" />
+          <Skeleton className="h-32 w-full" />
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-[calc(100vh-2rem)]">
-        <div className="flex flex-col gap-4">
-          <Card className="flex-1 flex flex-col items-center justify-center p-8">
-            <div
-              className={`w-24 h-24 rounded-full transition-colors ${
-                isHolding ? "bg-red-500 animate-pulse" : "bg-slate-300"
-              }`}
-            />
-            <p className="mt-4 text-sm text-slate-500">
-              {isHolding ? "Listening..." : "Hold to speak"}
-            </p>
+      {!connecting && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-[calc(100vh-2rem)]">
+          <div className="flex flex-col gap-4">
+            <Card className="flex-1 flex flex-col items-center justify-center">
+              <CardContent className="pt-6 flex flex-col items-center">
+                <div
+                  className={`w-24 h-24 rounded-full transition-colors ${
+                    isHolding ? "bg-destructive animate-pulse" : "bg-muted"
+                  }`}
+                />
+                <p className="mt-4 text-sm text-muted-foreground">
+                  {isHolding ? "Listening..." : "Hold to speak"}
+                </p>
 
-            <div className="mt-6 w-full">
-              <StateBreadcrumb
-                currentState={currentState}
-                questionIndex={questionIndex}
-                totalQuestions={preset.question_count}
-              />
-            </div>
+                <div className="mt-6 w-full">
+                  <StateBreadcrumb
+                    currentState={currentState}
+                    questionIndex={questionIndex}
+                    totalQuestions={preset.question_count}
+                  />
+                </div>
 
-            <div className="mt-4 flex items-center gap-4">
-              <ConnectionStatus state={connectionState} />
-              <CostIndicator costUsd={costUsd} sessionMode={sessionMode} />
-            </div>
+                <div className="mt-4 flex items-center gap-4">
+                  <ConnectionStatus state={connectionState} />
+                  <CostIndicator costUsd={costUsd} sessionMode={sessionMode} />
+                </div>
 
-            <div className="mt-6">
-              <TurnKeyBar
-                mode={turnTakingMode as "ptt" | "vad" | "manual"}
-                isHolding={isHolding}
-                onModeChange={() => {}}
-                onHoldStart={handleHoldStart}
-                onHoldEnd={handleHoldEnd}
-                onDoneTap={() => void turnManagerRef.current?.onDoneTap()}
-                onEndSession={handleEndSession}
-              />
-            </div>
-          </Card>
+                <div className="mt-6">
+                  <TurnKeyBar
+                    mode={turnTakingMode as "ptt" | "vad" | "manual"}
+                    isHolding={isHolding}
+                    onModeChange={() => {}}
+                    onHoldStart={handleHoldStart}
+                    onHoldEnd={handleHoldEnd}
+                    onDoneTap={() => void turnManagerRef.current?.onDoneTap()}
+                    onEndSession={handleEndSession}
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <TranscriptPanel
+            segments={transcript}
+            scrollLocked={scrollLocked}
+            onScrollLockChange={setScrollLocked}
+          />
         </div>
+      )}
 
-        <TranscriptPanel
-          segments={transcript}
-          scrollLocked={scrollLocked}
-          onScrollLockChange={setScrollLocked}
-        />
-      </div>
+      <Dialog open={showTimeoutDialog} onOpenChange={setShowTimeoutDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Session time is up</DialogTitle>
+            <DialogDescription>
+              Your {preset.duration_minutes}-minute interview has ended. Wrapping up the session.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={handleEndSession}>Go to Debrief</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showShortcuts} onOpenChange={setShowShortcuts}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Keyboard Shortcuts</DialogTitle>
+            <DialogDescription>
+              Use these shortcuts during your interview.
+            </DialogDescription>
+          </DialogHeader>
+          <Table>
+            <TableBody>
+              <TableRow>
+                <TableCell className="font-mono">Space (hold)</TableCell>
+                <TableCell>Push-to-talk — speak while held</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell className="font-mono">?</TableCell>
+                <TableCell>Toggle this shortcuts dialog</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+          <DialogFooter>
+            <Button onClick={() => setShowShortcuts(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

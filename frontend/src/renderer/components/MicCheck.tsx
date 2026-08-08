@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Card } from "@/renderer/components/ui/card";
 import { Button } from "@/renderer/components/ui/button";
 import { Badge } from "@/renderer/components/ui/badge";
 import { Progress } from "@/renderer/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/renderer/components/ui/select";
+import { Label } from "@/renderer/components/ui/label";
 
 interface MicCheckProps {
   onConfirm: () => void;
@@ -42,7 +49,7 @@ export function MicCheck({ onConfirm }: MicCheckProps) {
           animRef.current = requestAnimationFrame(update);
         };
         update();
-      } catch (e) {
+      } catch {
         setError("Microphone access denied. Please grant permission and try again.");
       }
     }
@@ -54,27 +61,30 @@ export function MicCheck({ onConfirm }: MicCheckProps) {
   }, []);
 
   return (
-    <Card className="p-4 space-y-4">
-      <h3 className="font-semibold text-sm">Mic Check</h3>
-      {error && <p className="text-sm text-red-500">{error}</p>}
+    <div className="space-y-4">
       <div>
-        <label className="text-xs text-slate-500 block mb-1">Input Device</label>
-        <select
-          value={selectedDevice}
-          onChange={(e) => setSelectedDevice(e.target.value)}
-          className="w-full border border-slate-300 rounded-md px-2 py-1 text-sm"
-        >
-          {devices.map((d) => (
-            <option key={d.deviceId} value={d.deviceId}>
-              {d.label || "Default"}
-            </option>
-          ))}
-        </select>
+        <h3 className="font-semibold text-sm">Mic Check</h3>
       </div>
-      <div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <div className="space-y-2">
+        <Label className="text-xs">Input Device</Label>
+        <Select value={selectedDevice} onValueChange={setSelectedDevice}>
+          <SelectTrigger>
+            <SelectValue placeholder="Select microphone" />
+          </SelectTrigger>
+          <SelectContent>
+            {devices.map((d) => (
+              <SelectItem key={d.deviceId} value={d.deviceId}>
+                {d.label || "Default"}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-1">
         <Progress value={audioLevel} />
-        <div className="flex justify-between mt-1">
-          <span className="text-xs text-slate-400">Audio Level</span>
+        <div className="flex justify-between">
+          <span className="text-xs text-muted-foreground">Audio Level</span>
           {hasAudio ? (
             <Badge variant="default" className="text-xs">Mic working!</Badge>
           ) : (
@@ -85,6 +95,6 @@ export function MicCheck({ onConfirm }: MicCheckProps) {
       <Button onClick={onConfirm} disabled={!hasAudio && !error}>
         Sounds good
       </Button>
-    </Card>
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Moon, Sun } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/renderer/components/ui/card";
 import { Button } from "@/renderer/components/ui/button";
 import { Badge } from "@/renderer/components/ui/badge";
@@ -6,15 +7,20 @@ import { Input } from "@/renderer/components/ui/input";
 import { Label } from "@/renderer/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/renderer/components/ui/toggle-group";
 import { Separator } from "@/renderer/components/ui/separator";
+import { Avatar, AvatarFallback } from "@/renderer/components/ui/avatar";
+import { Skeleton } from "@/renderer/components/ui/skeleton";
 import { MicCheck } from "@/renderer/components/MicCheck";
 import { CostIndicator } from "@/renderer/components/CostIndicator";
-import { api, type Persona, type Preset } from "@/renderer/lib/api";
+import { useTheme } from "@/renderer/lib/use-theme";
+import { api, setApiKey, clearApiKey, hasApiKey, type Persona, type Preset } from "@/renderer/lib/api";
+import { toast } from "sonner";
 
 interface LobbyProps {
   onStart: (preset: Preset, persona: Persona, sessionMode: string, turnTakingMode: string) => void;
 }
 
 export function Lobby({ onStart }: LobbyProps) {
+  const [theme, toggleTheme] = useTheme();
   const [presets, setPresets] = useState<Preset[]>([]);
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [selectedPresetId, setSelectedPresetId] = useState<string>("");
@@ -24,22 +30,49 @@ export function Lobby({ onStart }: LobbyProps) {
   const [apiKey, setApiKeyState] = useState<string>(
     () => localStorage.getItem("ai_coach_api_key") ?? ""
   );
-  const hasApiKey = apiKey.trim().length > 0;
+  const [loading, setLoading] = useState(false);
+  const hasKey = apiKey.trim().length > 0 && hasApiKey();
 
   useEffect(() => {
-    if (!hasApiKey) return;
-    void api.getPresets().then(setPresets).catch(() => {});
-    void api.getPersonas().then(setPersonas).catch(() => {});
-  }, [hasApiKey]);
+    if (!hasKey) return;
+    setLoading(true);
+    Promise.all([
+      api.getPresets().catch((e) => { toast.error("Failed to load presets", { description: e instanceof Error ? e.message : undefined }); return []; }),
+      api.getPersonas().catch((e) => { toast.error("Failed to load personas", { description: e instanceof Error ? e.message : undefined }); return []; }),
+    ]).then(([p, ps]) => {
+      setPresets(p);
+      setPersonas(ps);
+      setLoading(false);
+    });
+  }, [hasKey]);
 
   const selectedPreset = presets.find((p) => p.id === selectedPresetId);
   const selectedPersona = personas.find((p) => p.id === selectedPreset?.persona_id);
 
+  const handleSaveKey = () => {
+    setApiKey(apiKey.trim());
+    setApiKeyState(apiKey.trim());
+    toast.success("API key saved");
+  };
+
+  const handleClearKey = () => {
+    clearApiKey();
+    setApiKeyState("");
+    setPresets([]);
+    setPersonas([]);
+    toast.info("API key cleared");
+  };
+
   return (
     <div className="min-h-screen bg-background p-6 max-w-3xl mx-auto">
-      <h1 className="text-2xl font-bold mb-6">AI Interview Coach</h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold">AI Interview Coach</h1>
+        <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Toggle theme">
+          {theme === "dark" ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+        </Button>
+      </div>
 
-      {!hasApiKey ? (
+      {!hasKey ? (
         <Card className="mb-4">
           <CardHeader>
             <CardTitle className="text-sm">Backend API Key</CardTitle>
@@ -55,14 +88,9 @@ export function Lobby({ onStart }: LobbyProps) {
                 value={apiKey}
                 onChange={(e) => setApiKeyState(e.target.value)}
                 placeholder="Paste backend API key"
+                onKeyDown={(e) => e.key === "Enter" && apiKey.trim() && handleSaveKey()}
               />
-              <Button
-                onClick={() => {
-                  localStorage.setItem("ai_coach_api_key", apiKey.trim());
-                  setApiKeyState(apiKey.trim());
-                }}
-                disabled={!apiKey.trim()}
-              >
+              <Button onClick={handleSaveKey} disabled={!apiKey.trim()}>
                 Save
               </Button>
             </div>
@@ -71,128 +99,143 @@ export function Lobby({ onStart }: LobbyProps) {
       ) : (
         <div className="flex items-center justify-between mb-4">
           <Badge variant="secondary">Backend API key set</Badge>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              localStorage.removeItem("ai_coach_api_key");
-              setApiKeyState("");
-              setPresets([]);
-              setPersonas([]);
-            }}
-          >
+          <Button variant="ghost" size="sm" onClick={handleClearKey}>
             Change key
           </Button>
         </div>
       )}
 
-      <Card className="mb-4">
-        <CardHeader>
-          <CardTitle className="text-sm">Choose Interview Preset</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {presets.map((p) => {
-            const persona = personas.find((per) => per.id === p.persona_id);
-            return (
-              <button
-                key={p.id}
-                onClick={() => setSelectedPresetId(p.id)}
-                className={`w-full text-left p-3 rounded-lg border transition-colors ${
-                  selectedPresetId === p.id
-                    ? "border-primary bg-accent"
-                    : "border-border hover:border-muted-foreground"
-                }`}
-              >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="font-medium text-sm">{p.name}</p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {persona?.name ?? "—"} • {persona?.personality ?? "—"} • {p.duration_minutes}min • {p.question_count} questions
-                    </p>
+      {hasKey && (
+        <>
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle className="text-sm">Choose Interview Preset</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {loading ? (
+                Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3 p-3">
+                    <Skeleton className="h-10 w-10 rounded-full" />
+                    <div className="flex-1 space-y-2">
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-3 w-64" />
+                    </div>
+                    <Skeleton className="h-5 w-12 rounded-full" />
                   </div>
-                  <Badge variant="secondary">{p.session_mode}</Badge>
-                </div>
-              </button>
-            );
-          })}
-          {presets.length === 0 && (
-            <p className="text-sm text-muted-foreground italic">Loading presets...</p>
-          )}
-        </CardContent>
-      </Card>
+                ))
+              ) : (
+                presets.map((p) => {
+                  const persona = personas.find((per) => per.id === p.persona_id);
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => setSelectedPresetId(p.id)}
+                      className={`w-full text-left p-3 rounded-lg border transition-colors ${
+                        selectedPresetId === p.id
+                          ? "border-primary bg-accent"
+                          : "border-border hover:border-muted-foreground"
+                      }`}
+                    >
+                      <div className="flex justify-between items-start gap-3">
+                        <div className="flex items-center gap-3">
+                          {persona && (
+                            <Avatar className="w-10 h-10">
+                              <AvatarFallback>{persona.name.slice(0, 2).toUpperCase()}</AvatarFallback>
+                            </Avatar>
+                          )}
+                          <div>
+                            <p className="font-medium text-sm">{p.name}</p>
+                            <p className="text-xs text-muted-foreground mt-1">
+                              {persona?.name ?? "—"} • {persona?.personality ?? "—"} • {p.duration_minutes}min • {p.question_count} questions
+                            </p>
+                          </div>
+                        </div>
+                        <Badge variant="secondary">{p.session_mode}</Badge>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+              {!loading && presets.length === 0 && (
+                <p className="text-sm text-muted-foreground italic">No presets found. Check your backend.</p>
+              )}
+            </CardContent>
+          </Card>
 
-      <Card className="mb-4">
-        <CardHeader>
-          <CardTitle className="text-sm">Session Settings</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label className="text-xs">Session Mode</Label>
-            <ToggleGroup
-              type="single"
-              value={sessionMode}
-              onValueChange={(v) => v && setSessionMode(v)}
-              variant="outline"
-              size="sm"
-            >
-              <ToggleGroupItem value="exam">Exam ($0.30/min)</ToggleGroupItem>
-              <ToggleGroupItem value="practice" disabled>
-                Practice (Free) — Coming soon
-              </ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-
-          <div className="space-y-2">
-            <Label className="text-xs">Turn-taking</Label>
-            <ToggleGroup
-              type="single"
-              value={turnTakingMode}
-              onValueChange={(v) => v && setTurnTakingMode(v)}
-              variant="outline"
-              size="sm"
-            >
-              <ToggleGroupItem value="ptt">Push-to-Talk</ToggleGroupItem>
-              <ToggleGroupItem value="vad" disabled>
-                Auto-detect (P1)
-              </ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-
-          {selectedPreset && (
-            <>
-              <Separator />
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Estimated cost</span>
-                <CostIndicator
-                  costUsd={selectedPreset.duration_minutes * 0.3}
-                  sessionMode={sessionMode}
-                />
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle className="text-sm">Session Settings</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label className="text-xs">Session Mode</Label>
+                <ToggleGroup
+                  type="single"
+                  value={sessionMode}
+                  onValueChange={(v) => v && setSessionMode(v)}
+                  variant="outline"
+                  size="sm"
+                >
+                  <ToggleGroupItem value="exam">Exam ($0.30/min)</ToggleGroupItem>
+                  <ToggleGroupItem value="practice" disabled>
+                    Practice (Free) — Coming soon
+                  </ToggleGroupItem>
+                </ToggleGroup>
               </div>
-            </>
+
+              <div className="space-y-2">
+                <Label className="text-xs">Turn-taking</Label>
+                <ToggleGroup
+                  type="single"
+                  value={turnTakingMode}
+                  onValueChange={(v) => v && setTurnTakingMode(v)}
+                  variant="outline"
+                  size="sm"
+                >
+                  <ToggleGroupItem value="ptt">Push-to-Talk</ToggleGroupItem>
+                  <ToggleGroupItem value="vad" disabled>
+                    Auto-detect (P1)
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+
+              {selectedPreset && (
+                <>
+                  <Separator />
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-muted-foreground">Estimated cost</span>
+                    <CostIndicator
+                      costUsd={selectedPreset.duration_minutes * 0.3}
+                      sessionMode={sessionMode}
+                    />
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          {!micChecked && selectedPreset && (
+            <Card className="mb-4">
+              <CardContent className="pt-6">
+                <MicCheck onConfirm={() => setMicChecked(true)} />
+              </CardContent>
+            </Card>
           )}
-        </CardContent>
-      </Card>
 
-      {!micChecked && (
-        <Card className="mb-4">
-          <CardContent className="pt-6">
-            <MicCheck onConfirm={() => setMicChecked(true)} />
-          </CardContent>
-        </Card>
+          <Button
+            size="lg"
+            className="w-full"
+            disabled={!selectedPreset || !micChecked || loading}
+            onClick={() => {
+              if (selectedPreset && selectedPersona) {
+                onStart(selectedPreset, selectedPersona, sessionMode, turnTakingMode);
+              }
+            }}
+          >
+            Start Interview
+          </Button>
+        </>
       )}
-
-      <Button
-        size="lg"
-        className="w-full"
-        disabled={!selectedPreset || !micChecked}
-        onClick={() => {
-          if (selectedPreset && selectedPersona) {
-            onStart(selectedPreset, selectedPersona, sessionMode, turnTakingMode);
-          }
-        }}
-      >
-        Start Interview
-      </Button>
     </div>
   );
 }
