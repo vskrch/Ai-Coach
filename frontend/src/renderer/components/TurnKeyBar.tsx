@@ -1,4 +1,4 @@
-import { Mic } from "lucide-react";
+import { Check, Mic } from "lucide-react";
 import { Button } from "@/renderer/components/ui/button";
 import { Badge } from "@/renderer/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/renderer/components/ui/toggle-group";
@@ -64,7 +64,8 @@ export function TurnKeyBar({
         )}
         {mode === "manual" && (
           <Button variant="default" size="lg" onClick={onDoneTap}>
-            Done ✓
+            <Check className="w-5 h-5 mr-2" />
+            Done
           </Button>
         )}
         <AlertDialog>

@@ -5,6 +5,7 @@ import { Toaster } from "@/renderer/components/ui/sonner";
 import { ErrorBoundary } from "@/renderer/components/ErrorBoundary";
 import { Lobby } from "@/renderer/components/Lobby";
 import { LiveInterview } from "@/renderer/components/LiveInterview";
+import { PracticeInterview } from "@/renderer/components/PracticeInterview";
 import { Debrief } from "@/renderer/components/Debrief";
 import type { Persona, Preset } from "@/renderer/lib/api";
 import "@/renderer/styles.css";
@@ -28,18 +29,30 @@ function App() {
           />
         )}
 
-        {phase.kind === "live" && (
-          <LiveInterview
-            preset={phase.preset}
-            persona={phase.persona}
-            sessionMode={phase.sessionMode}
-            turnTakingMode={phase.turnTakingMode}
-            onExit={() => setPhase({ kind: "lobby" })}
-            onDebrief={(sessionId) =>
-              setPhase({ kind: "debrief", sessionId, preset: phase.preset, persona: phase.persona })
-            }
-          />
-        )}
+        {phase.kind === "live" &&
+          (phase.sessionMode === "practice" ? (
+            <PracticeInterview
+              preset={phase.preset}
+              persona={phase.persona}
+              sessionMode={phase.sessionMode}
+              turnTakingMode={phase.turnTakingMode}
+              onExit={() => setPhase({ kind: "lobby" })}
+              onDebrief={(sessionId) =>
+                setPhase({ kind: "debrief", sessionId, preset: phase.preset, persona: phase.persona })
+              }
+            />
+          ) : (
+            <LiveInterview
+              preset={phase.preset}
+              persona={phase.persona}
+              sessionMode={phase.sessionMode}
+              turnTakingMode={phase.turnTakingMode}
+              onExit={() => setPhase({ kind: "lobby" })}
+              onDebrief={(sessionId) =>
+                setPhase({ kind: "debrief", sessionId, preset: phase.preset, persona: phase.persona })
+              }
+            />
+          ))}
 
         {phase.kind === "debrief" && (
           <Debrief

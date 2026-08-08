@@ -7,6 +7,8 @@ from app.state_machine import InterviewState
 
 EPHEMERAL_KEY_TTL_SECONDS = 600
 
+DEFAULT_STUN = [{"urls": "stun:stun.l.google.com:19302"}]
+
 
 def build_realtime_session_config(
     persona: dict,
@@ -115,7 +117,7 @@ async def create_realtime_session(
     return {
         **minted,
         # GA responses don't include ICE servers; browsers fall back to default STUN.
-        "ice_servers": [{"urls": "stun:stun.l.google.com:19302"}],
+        "ice_servers": DEFAULT_STUN,
         "realtime_config": session_config,
     }
 

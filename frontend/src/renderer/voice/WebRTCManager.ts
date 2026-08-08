@@ -19,7 +19,7 @@ export class WebRTCManager {
   async connect(
     ephemeralKey: string,
     iceServers: RTCIceServer[],
-    sdpEndpoint?: string
+    sdpEndpoint?: string | null
   ): Promise<void> {
     const config: RTCConfiguration = { iceServers };
 
@@ -110,7 +110,7 @@ export class WebRTCManager {
   async reconnect(
     ephemeralKey: string,
     iceServers: RTCIceServer[],
-    sdpEndpoint?: string
+    sdpEndpoint?: string | null
   ): Promise<void> {
     // ponytail: tear down old connection, re-establish with new token (same session)
     this.disconnect();

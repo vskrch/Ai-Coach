@@ -64,7 +64,9 @@ export function TranscriptPanel({ segments, scrollLocked, onScrollLockChange }: 
                 </div>
                 <p className={`text-sm ${seg.isFinal ? "" : "text-muted-foreground italic"}`}>
                   {seg.text}
-                  {!seg.isFinal && <span className="animate-pulse">▊</span>}
+                  {!seg.isFinal && (
+                    <span className="inline-block w-0.5 h-3.5 ml-0.5 bg-foreground/60 animate-pulse" />
+                  )}
                 </p>
               </div>
             ))}

@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { Badge } from "@/renderer/components/ui/badge";
 import { Separator } from "@/renderer/components/ui/separator";
 
@@ -42,7 +43,7 @@ export function StateBreadcrumb({ currentState, questionIndex, totalQuestions }:
                       : ""
               }
             >
-              {isCompleted && "✓ "}
+              {isCompleted && <Check className="w-3 h-3 inline" />}
               {state.label === "Question" && isActive
                 ? `Q${questionIndex}/${totalQuestions}`
                 : state.label}

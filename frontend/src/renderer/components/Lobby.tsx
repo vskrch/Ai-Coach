@@ -13,6 +13,7 @@ import { MicCheck } from "@/renderer/components/MicCheck";
 import { CostIndicator } from "@/renderer/components/CostIndicator";
 import { useTheme } from "@/renderer/lib/use-theme";
 import { api, setApiKey, clearApiKey, hasApiKey, type Persona, type Preset } from "@/renderer/lib/api";
+import { isBrowserVoiceSupported } from "@/renderer/voice/BrowserVoiceManager";
 import { toast } from "sonner";
 
 interface LobbyProps {
@@ -176,8 +177,11 @@ export function Lobby({ onStart }: LobbyProps) {
                   size="sm"
                 >
                   <ToggleGroupItem value="exam">Exam ($0.30/min)</ToggleGroupItem>
-                  <ToggleGroupItem value="practice" disabled>
-                    Practice (Free) — Coming soon
+                  <ToggleGroupItem
+                    value="practice"
+                    disabled={!isBrowserVoiceSupported()}
+                  >
+                    Practice (Free — browser voice)
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>

@@ -53,6 +53,32 @@ async def create_session(
     if not preset:
         raise HTTPException(status_code=404, detail="Preset not found")
 
+    if req.session_mode == "practice":
+        # Browser-voice practice: no OpenAI spend, no ephemeral key. The
+        # frontend drives STT/TTS with the Web Speech API and persists
+        # transcript/cost through the same session endpoints.
+        from app.voice.signaling import DEFAULT_STUN
+
+        session = VoiceSession(
+            current_state="lobby",
+            persona_id=req.persona_id,
+            preset_id=req.preset_id,
+            session_mode="practice",
+            turn_taking_mode=req.turn_taking_mode,
+            state_context={"ice_servers": DEFAULT_STUN},
+        )
+        db.add(session)
+        await db.commit()
+        await db.refresh(session)
+        return {
+            "session_id": str(session.id),
+            "ephemeral_key": "",
+            "ice_servers": DEFAULT_STUN,
+            "realtime_session_id": None,
+            "sdp_endpoint": None,
+            "practice": True,
+        }
+
     try:
         session, ephemeral_key = await create_voice_session(
             db,
@@ -88,6 +114,7 @@ async def create_session(
         # Provider-agnostic: frontend POSTs its SDP offer here with the ephemeral
         # key. Backend REALTIME_BASE_URL picks any OpenAI-compatible endpoint.
         "sdp_endpoint": f"{settings.realtime_base_url}/calls",
+        "practice": False,
     }
 
 
