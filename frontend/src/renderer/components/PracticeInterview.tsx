@@ -103,18 +103,20 @@ export function PracticeInterview({
     busyRef.current = true;
     const sid = sessionIdRef.current;
     const nextIdx = questionIndexRef.current + 1;
+    // question_asked -> candidate_answering -> transition per state machine
+    await api.transitionState(sid, "candidate_speech_started", {}).catch(() => {});
+    await api.transitionState(sid, "turn_end", {}).catch(() => {});
     if (nextIdx < questionsRef.current.length) {
-      await api.transitionState(sid, "turn_end", {}).catch(() => {});
       await api.transitionState(sid, "next_question", {}).catch(() => {});
       await askQuestion(nextIdx);
     } else {
-      await api.transitionState(sid, "turn_end", {}).catch(() => {});
+      await api.transitionState(sid, "last_question_done", {}).catch(() => {});
       setPhase("wrapup");
       await speak(
         "That's all the questions. Thank you — great work today. I'll wrap up and take you to your debrief."
       );
-      await api.transitionState(sid, "last_question_done", {}).catch(() => {});
-      await api.transitionState(sid, "end_session", {}).catch(() => {});
+      await api.transitionState(sid, "wrap_up_complete", {}).catch(() => {});
+      await api.transitionState(sid, "debrief_complete", {}).catch(() => {});
       onDebrief(sid);
     }
     busyRef.current = false;
