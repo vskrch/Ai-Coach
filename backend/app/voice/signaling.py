@@ -14,7 +14,7 @@ def build_realtime_session_config(
     turn_taking_mode: str = "ptt",
     vad_config: dict | None = None,
 ) -> dict:
-    """GA Realtime session config, as attached to a client secret (POST /v1/realtime/client_secrets)."""
+    """GA Realtime session config, attached to a client secret."""
     instructions = persona.get("system_prompt_template", "")
 
     if turn_taking_mode == "ptt":
