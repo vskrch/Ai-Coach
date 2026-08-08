@@ -19,6 +19,18 @@ class Settings(BaseSettings):
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
     @model_validator(mode="after")
+    def _normalize_database_url(self) -> "Settings":
+        # Heroku DATABASE_URL is postgres://... — derive driver-specific URLs.
+        if self.database_url.startswith("postgres://"):
+            self.sync_database_url = self.database_url.replace(
+                "postgres://", "postgresql+psycopg2://", 1
+            )
+            self.database_url = self.database_url.replace(
+                "postgres://", "postgresql+asyncpg://", 1
+            )
+        return self
+
+    @model_validator(mode="after")
     def _enforce_production_api_key(self) -> "Settings":
         # The default value is public (it lives in the repo). Refuse to boot
         # in production with it — a leaked key = anyone can burn OpenAI spend.

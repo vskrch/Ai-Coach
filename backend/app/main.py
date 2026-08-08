@@ -26,7 +26,13 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:8000", "app://."],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://localhost:8000",
+        "app://.",
+        # Packaged Electron loads via file://, which sends Origin: null.
+        "null",
+    ],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

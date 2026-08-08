@@ -56,11 +56,16 @@ async def test_mint_client_secret_uses_ga_endpoint_and_shape(monkeypatch):
         "realtime_base_url",
         "https://api.openai.com/v1/realtime",
     )
-    with httpx.MockTransport(handler) as transport:
-        monkeypatch.setattr(signaling.httpx, "AsyncClient", transport.build_app)
-        result = await signaling._mint_client_secret(
-            {"type": "realtime", "model": "gpt-realtime-2.1"}
-        )
+    transport = httpx.MockTransport(handler)
+    real_async_client = httpx.AsyncClient
+
+    def client_factory(*args, **kwargs):
+        return real_async_client(transport=transport, *args, **kwargs)
+
+    monkeypatch.setattr(signaling.httpx, "AsyncClient", client_factory)
+    result = await signaling._mint_client_secret(
+        {"type": "realtime", "model": "gpt-realtime-2.1"}
+    )
 
     assert captured["url"].endswith("/v1/realtime/client_secrets")
     assert captured["beta_header"] is None  # GA: no beta header
