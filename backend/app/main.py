@@ -1,0 +1,37 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
+from app.routers import personas, presets, transcript, voice
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+
+
+app = FastAPI(
+    title="AI Interview Coach",
+    version="0.2.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(voice.router)
+app.include_router(transcript.router)
+app.include_router(presets.router)
+app.include_router(personas.router)
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "version": settings.realtime_model}
