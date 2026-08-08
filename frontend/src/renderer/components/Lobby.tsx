@@ -80,8 +80,10 @@ export function Lobby({ onStart }: LobbyProps) {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              Required once to reach the local backend. It is the <code>API_KEY</code> from
-              your backend .env. Stored only on this device.
+              Required once to reach the AI Coach backend (your local dev server or
+              Heroku deployment). It is the <code>API_KEY</code> from your backend
+              config — for Heroku: <code>heroku config:get API_KEY -a ai-coach-backend</code>.
+              Stored only on this device.
             </p>
             <div className="flex gap-2">
               <Input
