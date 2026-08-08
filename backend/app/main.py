@@ -1,7 +1,10 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.auth import ApiKeyMiddleware
 from app.config import settings
@@ -48,3 +51,18 @@ app.include_router(personas.router)
 @app.get("/health")
 async def health():
     return {"status": "ok", "version": settings.realtime_model}
+
+
+# Serve the built frontend (baked into the container at ./static) so the app
+# works in a browser too, not just Electron.
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+if _STATIC_DIR.is_dir():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=_STATIC_DIR / "assets"),
+        name="assets",
+    )
+
+    @app.get("/")
+    async def serve_index():
+        return FileResponse(_STATIC_DIR / "index.html")

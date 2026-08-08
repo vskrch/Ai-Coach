@@ -73,7 +73,10 @@ export class WebRTCManager {
     });
 
     if (!sdpResponse.ok) {
-      throw new Error(`Realtime API SDP exchange failed: ${sdpResponse.status}`);
+      const body = await sdpResponse.text().catch(() => "");
+      throw new Error(
+        `Realtime API SDP exchange failed: ${sdpResponse.status}${body ? ` — ${body.slice(0, 200)}` : ""}`
+      );
     }
 
     const answerSdp = await sdpResponse.text();

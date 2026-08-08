@@ -1,4 +1,8 @@
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? "http://localhost:8000";
+// VITE_BACKEND_URL overrides; otherwise same-origin when served over https
+// (Heroku static hosting) or localhost:8000 for dev/Electron.
+const BACKEND_URL =
+  import.meta.env.VITE_BACKEND_URL ??
+  (window.location.protocol === "https:" ? window.location.origin : "http://localhost:8000");
 
 function getApiKey(): string {
   return localStorage.getItem("ai_coach_api_key") ?? "";
