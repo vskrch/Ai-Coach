@@ -51,7 +51,7 @@ async def create_session(
     if not preset:
         raise HTTPException(status_code=404, detail="Preset not found")
 
-    session = await create_voice_session(
+    session, ephemeral_key = await create_voice_session(
         db,
         str(req.persona_id),
         str(req.preset_id),
@@ -69,7 +69,7 @@ async def create_session(
 
     return {
         "session_id": str(session.id),
-        "ephemeral_key": session.state_context.get("ephemeral_key"),
+        "ephemeral_key": ephemeral_key,
         "ice_servers": session.state_context.get("ice_servers"),
         "realtime_session_id": session.realtime_session_id,
     }

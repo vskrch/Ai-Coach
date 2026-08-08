@@ -53,28 +53,44 @@ async def list_personas(db: AsyncSession) -> list[InterviewerPersona]:
 
 
 async def seed_default_personas(db: AsyncSession) -> None:
-    """Idempotent seed — called by migration and startup."""
+    """Idempotent seed — called by migration and startup.
+
+    Migration inserts placeholder rows with empty system_prompt_template.
+    This function renders the full prompt and updates any row that still
+    has an empty template, so the migration and Python seed stay in sync.
+    """
     existing = await list_personas(db)
-    if existing:
-        return
-    for p in DEFAULT_PERSONAS:
-        prompt = render_persona_prompt(
-            culture=p["culture"],
-            seniority=p["seniority"],
-            personality=p["personality"],
-            name=p["name"],
-        )
-        db.add(
-            InterviewerPersona(
-                name=p["name"],
+    if not existing:
+        for p in DEFAULT_PERSONAS:
+            prompt = render_persona_prompt(
                 culture=p["culture"],
                 seniority=p["seniority"],
                 personality=p["personality"],
-                voice_id=p["voice_id"],
-                system_prompt_template=prompt,
-                followup_rules={"max_depth": 2},
-                pacing_config={"base_ms": 800},
-                is_default=True,
+                name=p["name"],
             )
-        )
+            db.add(
+                InterviewerPersona(
+                    name=p["name"],
+                    culture=p["culture"],
+                    seniority=p["seniority"],
+                    personality=p["personality"],
+                    voice_id=p["voice_id"],
+                    system_prompt_template=prompt,
+                    followup_rules={"max_depth": 2},
+                    pacing_config={"base_ms": 800},
+                    is_default=True,
+                )
+            )
+        await db.commit()
+        return
+
+    for persona in existing:
+        if persona.is_default and not persona.system_prompt_template.strip():
+            prompt = render_persona_prompt(
+                culture=persona.culture,
+                seniority=persona.seniority,
+                personality=persona.personality,
+                name=persona.name,
+            )
+            persona.system_prompt_template = prompt
     await db.commit()

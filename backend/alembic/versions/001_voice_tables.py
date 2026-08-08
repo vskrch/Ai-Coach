@@ -134,10 +134,10 @@ def upgrade() -> None:
     op.execute("""
         INSERT INTO interviewer_personas (id, name, culture, seniority, personality, voice_id, system_prompt_template, followup_rules, pacing_config, is_default)
         VALUES
-        (gen_random_uuid(), 'Alex', 'big-tech-formal', 'senior-bar-raiser', 'neutral-professional', 'alloy', 'You are Alex, a senior bar-raiser software engineer conducting a technical interview at a large technology company. Your communication style is neutral and professional.', '{}', '{"base_ms": 800}', true),
-        (gen_random_uuid(), 'Jordan', 'big-tech-formal', 'senior-bar-raiser', 'tough-griller', 'onyx', 'You are Jordan, a senior bar-raiser software engineer conducting a technical interview at a large technology company. Your communication style is direct and challenging.', '{}', '{"base_ms": 800}', true),
-        (gen_random_uuid(), 'Sam', 'startup-casual', 'staff-plus', 'supportive-mentor', 'nova', 'You are Sam, a staff plus software engineer conducting a technical interview at a startup company. Your communication style is warm and encouraging.', '{}', '{"base_ms": 800}', true),
-        (gen_random_uuid(), 'Morgan', 'startup-casual', 'mid-level', 'supportive-mentor', 'shimmer', 'You are Morgan, a mid-level software engineer conducting a technical interview at a startup company. Your communication style is warm and encouraging.', '{}', '{"base_ms": 800}', true)
+        (gen_random_uuid(), 'Alex', 'big-tech-formal', 'senior-bar-raiser', 'neutral-professional', 'alloy', '', '{}', '{"base_ms": 800}', true),
+        (gen_random_uuid(), 'Jordan', 'big-tech-formal', 'senior-bar-raiser', 'tough-griller', 'onyx', '', '{}', '{"base_ms": 800}', true),
+        (gen_random_uuid(), 'Sam', 'startup-casual', 'staff-plus', 'supportive-mentor', 'nova', '', '{}', '{"base_ms": 800}', true),
+        (gen_random_uuid(), 'Morgan', 'startup-casual', 'mid-level', 'supportive-mentor', 'shimmer', '', '{}', '{"base_ms": 800}', true)
     """)
 
     op.execute("""
@@ -156,6 +156,11 @@ def upgrade() -> None:
           WHEN 'Quick Behavioral Warmup' THEN 'Morgan'
         END
     """)
+
+    op.create_index("ix_voice_transcripts_session_id", "voice_transcripts", ["session_id"])
+    op.create_index("ix_voice_events_session_id", "voice_events", ["session_id"])
+    op.create_index("ix_coaching_events_session_id", "coaching_events", ["session_id"])
+    op.create_index("ix_model_calls_session_id", "model_calls", ["session_id"])
 
 
 def downgrade() -> None:

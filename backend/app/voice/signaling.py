@@ -104,7 +104,7 @@ async def create_voice_session(
     turn_taking_mode: str = "ptt",
     persona: dict | None = None,
     preset: dict | None = None,
-) -> VoiceSession:
+) -> tuple[VoiceSession, str]:
     """Create a voice_sessions row + Realtime API session."""
     persona = persona or {}
     preset = preset or {}
@@ -121,11 +121,10 @@ async def create_voice_session(
         session_mode=session_mode,
         turn_taking_mode=turn_taking_mode,
         state_context={
-            "ephemeral_key": realtime["ephemeral_key"],
             "ice_servers": realtime["ice_servers"],
         },
     )
     db.add(session)
     await db.commit()
     await db.refresh(session)
-    return session
+    return session, realtime["ephemeral_key"]

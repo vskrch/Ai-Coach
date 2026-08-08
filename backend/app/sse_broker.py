@@ -57,5 +57,12 @@ class SSEEventBroker:
             if queue in subs:
                 subs.remove(queue)
 
+    async def cleanup_session(self, session_id: str) -> None:
+        """Evict ring buffer and sequence counter for a completed session."""
+        async with self._lock:
+            self._buffers.pop(session_id, None)
+            self._seq.pop(session_id, None)
+            self._subscribers.pop(session_id, None)
+
 
 broker = SSEEventBroker()

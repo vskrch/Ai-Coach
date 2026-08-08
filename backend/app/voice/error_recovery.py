@@ -43,15 +43,30 @@ class ErrorRecoveryHandler:
         """Pause state machine, signal frontend to re-request mic permission."""
         from app.state_machine import handle_event
 
-        await handle_event(db, session_id, "error", {"type": "mic_error"})
+        result = await handle_event(db, session_id, "error", {"type": "mic_error"})
+        await self._emit_sse(session_id, result)
         return {"action": "pause", "message": "Mic access lost. Re-requesting permission."}
 
     async def handle_api_error(self, db: AsyncSession, session_id: str, error: str) -> dict:
         """Degradation: Exam Mode → text fallback (P0 has no Practice Mode)."""
         from app.state_machine import handle_event
 
-        await handle_event(db, session_id, "error", {"type": "api_error", "detail": error})
+        result = await handle_event(db, session_id, "error", {"type": "api_error", "detail": error})
+        await self._emit_sse(session_id, result)
         return {"action": "mode_switch", "from": "exam", "to": "text", "reason": error}
+
+    async def _emit_sse(self, session_id: str, result) -> None:
+        from app.sse_broker import broker
+
+        await broker.publish(
+            session_id,
+            {
+                "type": "state_change",
+                "from_state": result.from_state.value,
+                "to_state": result.to_state.value,
+                "context": result.context,
+            },
+        )
 
 
 error_recovery = ErrorRecoveryHandler()

@@ -149,12 +149,24 @@ async def persist_transition(
     session_id: str,
     result: StateMachineResult,
 ) -> None:
-    """Update voice_sessions.current_state and append to voice_events."""
-    await db.execute(
+    """Atomic conditional update: prevents lost-update races on concurrent transitions.
+
+    Uses UPDATE ... WHERE current_state = :old to detect stale reads.
+    If another request changed the state between our read and write, rowcount=0
+    and we raise — the caller retries or surfaces the conflict.
+    """
+    update_result = await db.execute(
         VoiceSession.__table__.update()
         .where(VoiceSession.id == session_id)
+        .where(VoiceSession.current_state == result.from_state.value)
         .values(current_state=result.to_state.value, state_context=result.context)
     )
+    if update_result.rowcount == 0:
+        raise InvalidTransition(
+            f"State changed concurrently for session {session_id} "
+            f"(expected {result.from_state.value})"
+        )
+
     event = VoiceEvent(
         session_id=session_id,
         event_type="state_change",
@@ -167,6 +179,11 @@ async def persist_transition(
     )
     db.add(event)
     await db.commit()
+
+    if result.to_state == InterviewState.SESSION_ENDED:
+        from app.sse_broker import broker
+
+        await broker.cleanup_session(session_id)
 
 
 async def handle_event(

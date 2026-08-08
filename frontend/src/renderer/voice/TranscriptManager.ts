@@ -74,7 +74,7 @@ export class TranscriptManager {
     this.segments.push(segment);
     this.currentDelta = "";
     this.onUpdate([...this.segments]);
-    void this.saveSegment(speaker, text, segment.startMs, segment.endMs);
+    void this.saveSegment(speaker, text, segment.startMs, segment.endMs).catch(() => {});
   }
 
   getSegments(): TranscriptSegment[] {

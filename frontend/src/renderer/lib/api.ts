@@ -1,4 +1,4 @@
-const BACKEND_URL = "http://localhost:8000";
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? "http://localhost:8000";
 
 function getApiKey(): string {
   // No fallback: if no key is stored the user must set it in the Lobby.

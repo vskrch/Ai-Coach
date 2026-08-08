@@ -101,8 +101,13 @@ async def seed_default_presets(db: AsyncSession, personas: dict[str, UUID]) -> N
     if existing:
         return
     for p in DEFAULT_PRESETS:
-        persona_name = p.pop("persona_name")
-        data = {**p, "persona_id": personas.get(persona_name), "is_default": True, "version": 1}
+        persona_name = p["persona_name"]
+        data = {
+            k: v for k, v in p.items() if k != "persona_name"
+        }
+        data["persona_id"] = personas.get(persona_name)
+        data["is_default"] = True
+        data["version"] = 1
         db.add(SessionPreset(**data))
     await db.commit()
 

@@ -142,7 +142,7 @@ export function LiveInterview({
         document.addEventListener("keyup", turnManager.onKeyUp);
 
         const sseManager = new SSEManager(
-          "http://localhost:8000",
+          import.meta.env.VITE_BACKEND_URL ?? "http://localhost:8000",
           session.session_id,
           (event) => {
             if (event.type === "state_change") {
