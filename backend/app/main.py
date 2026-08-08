@@ -61,7 +61,7 @@ if _STATIC_DIR.is_dir():
     # revalidate or users keep a stale bundle after deploys.
     app.mount(
         "/assets",
-        StaticFiles(directory=_STATIC_DIR / "assets", max_age=31536000),
+        StaticFiles(directory=_STATIC_DIR / "assets"),
         name="assets",
     )
 
