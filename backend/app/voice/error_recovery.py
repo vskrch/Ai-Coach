@@ -23,15 +23,15 @@ class ErrorRecoveryHandler:
         from sqlalchemy import select
 
         result = await db.execute(
-            select(VoiceSession.realtime_session_id).where(VoiceSession.id == session_id)
+            select(VoiceSession.realtime_config).where(VoiceSession.id == session_id)
         )
-        realtime_session_id = result.scalar_one_or_none()
-        if not realtime_session_id:
+        realtime_config = result.scalar_one_or_none()
+        if not realtime_config:
             return ReconnectResult(success=False, fallback="text_mode")
 
         for attempt in range(self.MAX_RECONNECT_ATTEMPTS):
             try:
-                token = await create_new_token(realtime_session_id)
+                token = await create_new_token(realtime_config)
                 return ReconnectResult(success=True, token=token)
             except Exception:
                 if attempt < self.MAX_RECONNECT_ATTEMPTS - 1:

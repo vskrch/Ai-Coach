@@ -193,6 +193,17 @@ async def persist_transition(
             .values(ended_at=datetime.now(UTC))
         )
         await db.commit()
+        # Publish the terminal transition before evicting subscribers, or the
+        # live SSE stream never sees the session end.
+        await broker.publish(
+            session_id,
+            {
+                "type": "state_change",
+                "from_state": result.from_state.value,
+                "to_state": result.to_state.value,
+                "context": result.context,
+            },
+        )
         await broker.cleanup_session(session_id)
 
 

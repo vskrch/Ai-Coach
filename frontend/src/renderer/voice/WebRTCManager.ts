@@ -61,9 +61,9 @@ export class WebRTCManager {
     const offer = await this.peerConnection.createOffer();
     await this.peerConnection.setLocalDescription(offer);
 
-    const baseUrl = "https://api.openai.com/v1/realtime";
-    const model = "gpt-realtime-2";
-    const sdpResponse = await fetch(`${baseUrl}?model=${model}`, {
+    const baseUrl =
+      import.meta.env.VITE_REALTIME_BASE_URL ?? "https://api.openai.com/v1/realtime";
+    const sdpResponse = await fetch(`${baseUrl}/calls`, {
       method: "POST",
       body: offer.sdp,
       headers: {

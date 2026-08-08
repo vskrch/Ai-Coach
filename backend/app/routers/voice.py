@@ -3,6 +3,7 @@ import json
 from typing import Literal
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -51,22 +52,33 @@ async def create_session(
     if not preset:
         raise HTTPException(status_code=404, detail="Preset not found")
 
-    session, ephemeral_key = await create_voice_session(
-        db,
-        str(req.persona_id),
-        str(req.preset_id),
-        session_mode=req.session_mode,
-        turn_taking_mode=req.turn_taking_mode,
-        persona={
-            "system_prompt_template": persona.system_prompt_template,
-            "voice_id": persona.voice_id,
-        },
-        preset={
-            "question_types": preset.question_types,
-            "duration_minutes": preset.duration_minutes,
-        },
-    )
-
+    try:
+        session, ephemeral_key = await create_voice_session(
+            db,
+            str(req.persona_id),
+            str(req.preset_id),
+            session_mode=req.session_mode,
+            turn_taking_mode=req.turn_taking_mode,
+            persona={
+                "system_prompt_template": persona.system_prompt_template,
+                "voice_id": persona.voice_id,
+            },
+            preset={
+                "question_types": preset.question_types,
+                "duration_minutes": preset.duration_minutes,
+            },
+        )
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"OpenAI Realtime API unavailable (status {e.response.status_code}). "
+            f"Check OPENAI_API_KEY and network access.",
+        )
+    except httpx.RequestError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"OpenAI Realtime API unreachable: {e.__class__.__name__}",
+        )
     return {
         "session_id": str(session.id),
         "ephemeral_key": ephemeral_key,

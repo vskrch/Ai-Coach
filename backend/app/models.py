@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -24,6 +25,7 @@ class VoiceSession(Base):
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     current_state: Mapped[str] = mapped_column(String(50), default="lobby")
     state_context: Mapped[dict] = mapped_column(JSONB, default=dict)
+    realtime_config: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     realtime_session_id: Mapped[str | None] = mapped_column(String, nullable=True)
     persona_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     preset_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
@@ -114,7 +116,7 @@ class VoiceEvent(Base):
     session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("voice_sessions.id"))
     event_type: Mapped[str] = mapped_column(String(50))
     data: Mapped[dict] = mapped_column(JSONB, default=dict)
-    timestamp_ms: Mapped[int] = mapped_column(Integer)
+    timestamp_ms: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     session: Mapped[VoiceSession] = relationship(back_populates="events")

@@ -19,14 +19,14 @@ DEFAULT_PERSONAS = [
         "culture": "big-tech-formal",
         "seniority": "senior-bar-raiser",
         "personality": "tough-griller",
-        "voice_id": "onyx",
+        "voice_id": "ash",
     },
     {
         "name": "Sam",
         "culture": "startup-casual",
         "seniority": "staff-plus",
         "personality": "supportive-mentor",
-        "voice_id": "nova",
+        "voice_id": "marin",
     },
     {
         "name": "Morgan",
@@ -84,13 +84,17 @@ async def seed_default_personas(db: AsyncSession) -> None:
         await db.commit()
         return
 
+    by_name = {p["name"]: p for p in DEFAULT_PERSONAS}
     for persona in existing:
-        if persona.is_default and not persona.system_prompt_template.strip():
-            prompt = render_persona_prompt(
-                culture=persona.culture,
-                seniority=persona.seniority,
-                personality=persona.personality,
-                name=persona.name,
-            )
-            persona.system_prompt_template = prompt
+        if persona.is_default and persona.name in by_name:
+            # Refresh prompt (migration seeds empty templates) and keep GA-valid voices.
+            source = by_name[persona.name]
+            if not persona.system_prompt_template.strip():
+                persona.system_prompt_template = render_persona_prompt(
+                    culture=persona.culture,
+                    seniority=persona.seniority,
+                    personality=persona.personality,
+                    name=persona.name,
+                )
+            persona.voice_id = source["voice_id"]
     await db.commit()

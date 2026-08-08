@@ -138,6 +138,7 @@ export function LiveInterview({
 
           if (
             event.type === "response.audio_transcript.delta" ||
+            event.type === "response.output_audio_transcript.delta" ||
             event.type === "response.started"
           ) {
             if (!responseStartRef.current) responseStartRef.current = Date.now();

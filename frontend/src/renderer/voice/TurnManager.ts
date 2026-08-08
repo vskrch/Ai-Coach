@@ -51,7 +51,15 @@ export class TurnManager {
   endSpeaking = async (): Promise<void> => {
     this.webrtcMute(true);
     this.sendToDataChannel({ type: "input_audio_buffer.commit" });
-    this.sendToDataChannel({ type: "conversation.item.create" });
+    this.sendToDataChannel({
+      type: "conversation.item.create",
+      item: {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_audio", transcript: "" }],
+      },
+    });
+    this.sendToDataChannel({ type: "response.create" });
     await this.onTransition("turn_end", {
       signal: "ptt_release",
       timestamp_ms: Date.now(),
@@ -62,7 +70,15 @@ export class TurnManager {
   onDoneTap = async (): Promise<void> => {
     if (this.mode === "manual") {
       this.sendToDataChannel({ type: "input_audio_buffer.commit" });
-      this.sendToDataChannel({ type: "conversation.item.create" });
+      this.sendToDataChannel({
+        type: "conversation.item.create",
+        item: {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_audio", transcript: "" }],
+        },
+      });
+      this.sendToDataChannel({ type: "response.create" });
       await this.onTransition("turn_end", {
         signal: "manual_tap",
         timestamp_ms: Date.now(),

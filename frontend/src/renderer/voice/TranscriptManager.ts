@@ -32,11 +32,14 @@ export class TranscriptManager {
 
   handleRealtimeEvent = (event: RealtimeEvent): void => {
     switch (event.type) {
+      // GA names; beta names kept as fallback.
+      case "response.output_audio_transcript.delta":
       case "response.audio_transcript.delta":
         this.currentSpeaker = "interviewer";
         this.currentDelta += event.delta ?? "";
         this.emitLive();
         break;
+      case "response.output_audio_transcript.done":
       case "response.audio_transcript.done":
         this.finalizeSegment("interviewer", event.transcript ?? this.currentDelta);
         break;

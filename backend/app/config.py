@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     api_key: str = "dev-key-change-me"
     app_env: str = "development"
-    realtime_model: str = "gpt-realtime-2"
+    realtime_model: str = "gpt-realtime-2.1"
     realtime_whisper_model: str = "gpt-realtime-whisper"
     realtime_base_url: str = "https://api.openai.com/v1/realtime"
     cost_per_minute_blended: float = 0.30
